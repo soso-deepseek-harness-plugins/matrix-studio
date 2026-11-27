@@ -1,0 +1,173 @@
+/**
+ * One work belongs to one channel. A patch is data until a later change accepts it.
+ * Ordinary save writes the blocks it is given and does not bump revisions.
+ */
+
+import type { ChannelId } from './domain.js'
+
+export const WORK_VERSION = 1
+
+export type WorkStatus = '创作中' | '待确认' | '已交付' | '待复核'
+
+export const WORK_STATUSES: readonly WorkStatus[] = ['创作中', '待确认', '已交付', '待复核']
+
+export const XHS_KINDS = ['cover', 'title', 'paragraph', 'tags'] as const
+export const WX_KINDS = ['cover', 'title', 'digest', 'paragraph'] as const
+
+const ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]{0,80}$/
+
+export interface Block {
+  id: string
+  kind: string
+  revision: number
+  text: string
+}
+
+export interface Evidence {
+  id: string
+  source: string
+  capturedAt: string
+  excerpt: string
+}
+
+export interface Patch {
+  blockId: string
+  baseRevision: number
+  replacement: string
+}
+
+export interface Work {
+  version: typeof WORK_VERSION
+  id: string
+  channel: ChannelId
+  status: WorkStatus
+  title: string
+  blocks: Block[]
+  evidence: Evidence[]
+}
+
+export class WorkStoreError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'WorkStoreError'
+  }
+}
+
+export interface WorkFileError {
+  id: string
+  message: string
+}
+
+export interface WorkList {
+  works: Work[]
+  errors: WorkFileError[]
+}
+
+export function createWorkId(): string {
+  return globalThis.crypto.randomUUID()
+}
+
+export function createBlock(id: string, kind: string, text: string): Block {
+  return { id, kind, revision: 1, text }
+}
+
+/** A new work records the channel and starts in 创作中. Revisions are untouched because there are no blocks yet. */
+export function newWork(channel: ChannelId, id = createWorkId(), title = ''): Work {
+  return {
+    version: WORK_VERSION,
+    id,
+    channel,
+    status: '创作中',
+    title,
+    blocks: [],
+    evidence: [],
+  }
+}
+
+/**
+ * Append evidence and copy blocks so their text and revision stay the same.
+ * This does not write the file.
+ */
+export function withEvidence(work: Work, evidence: Evidence): Work {
+  return {
+    ...work,
+    blocks: work.blocks.map(block => ({ ...block })),
+    evidence: [...work.evidence, { ...evidence }],
+  }
+}
+
+/** A patch record. Creating one does not read or write a work. */
+export function createPatch(blockId: string, baseRevision: number, replacement: string): Patch {
+  return { blockId, baseRevision, replacement }
+}
+
+export function parseWork(input: unknown): Work {
+  if (input === null || typeof input !== 'object' || Array.isArray(input)) {
+    throw new WorkStoreError('work must be an object')
+  }
+  const raw = input as Record<string, unknown>
+  if (raw.version !== WORK_VERSION) throw new WorkStoreError('invalid version')
+  const id = readId(raw.id, 'work id')
+  const channel = readChannel(raw.channel)
+  const status = readStatus(raw.status)
+  if (typeof raw.title !== 'string') throw new WorkStoreError('invalid title')
+  return {
+    version: WORK_VERSION,
+    id,
+    channel,
+    status,
+    title: raw.title,
+    blocks: parseBlocks(raw.blocks, channel),
+    evidence: parseEvidence(raw.evidence),
+  }
+}
+
+function readId(value: unknown, label: string): string {
+  if (typeof value !== 'string' || !ID_PATTERN.test(value)) throw new WorkStoreError(`invalid ${label}`)
+  return value
+}
+
+function readChannel(value: unknown): ChannelId {
+  if (value === 'xhs' || value === 'wx') return value
+  throw new WorkStoreError('invalid channel')
+}
+
+function readStatus(value: unknown): WorkStatus {
+  if (typeof value === 'string' && (WORK_STATUSES as readonly string[]).includes(value)) return value as WorkStatus
+  throw new WorkStoreError('invalid status')
+}
+
+function parseBlocks(value: unknown, channel: ChannelId): Block[] {
+  if (!Array.isArray(value)) throw new WorkStoreError('blocks must be a list')
+  const kinds = channel === 'xhs' ? new Set<string>(XHS_KINDS) : new Set<string>(WX_KINDS)
+  const seen = new Set<string>()
+  return value.map(item => {
+    if (item === null || typeof item !== 'object' || Array.isArray(item)) throw new WorkStoreError('invalid block')
+    const raw = item as Record<string, unknown>
+    const id = readId(raw.id, 'block id')
+    if (seen.has(id)) throw new WorkStoreError('duplicate block id')
+    seen.add(id)
+    if (typeof raw.kind !== 'string' || !kinds.has(raw.kind)) throw new WorkStoreError('invalid block kind')
+    if (typeof raw.revision !== 'number' || !Number.isInteger(raw.revision) || raw.revision < 1) {
+      throw new WorkStoreError('invalid revision')
+    }
+    if (typeof raw.text !== 'string') throw new WorkStoreError('invalid block text')
+    return { id, kind: raw.kind, revision: raw.revision, text: raw.text }
+  })
+}
+
+function parseEvidence(value: unknown): Evidence[] {
+  if (!Array.isArray(value)) throw new WorkStoreError('evidence must be a list')
+  const seen = new Set<string>()
+  return value.map(item => {
+    if (item === null || typeof item !== 'object' || Array.isArray(item)) throw new WorkStoreError('invalid evidence')
+    const raw = item as Record<string, unknown>
+    const id = readId(raw.id, 'evidence id')
+    if (seen.has(id)) throw new WorkStoreError('duplicate evidence id')
+    seen.add(id)
+    if (typeof raw.source !== 'string' || raw.source.length === 0) throw new WorkStoreError('invalid evidence source')
+    if (typeof raw.capturedAt !== 'string' || raw.capturedAt.length === 0) throw new WorkStoreError('invalid captured time')
+    if (typeof raw.excerpt !== 'string') throw new WorkStoreError('invalid excerpt')
+    return { id, source: raw.source, capturedAt: raw.capturedAt, excerpt: raw.excerpt }
+  })
+}

@@ -1,0 +1,24 @@
+/**
+ * Centre-column shell. It does not read a chat session: the left-sidebar row
+ * opens this panel on its own. Config and discover are page state, not work state.
+ */
+import { type ReactNode } from 'react';
+import type { StudioApi } from './api.js';
+import type { StudioKey } from './locales.js';
+type Translate = (key: StudioKey, params?: Record<string, unknown>) => string;
+export interface StudioProps {
+    t: Translate;
+    api: StudioApi;
+    /** Centre column opened from the left sidebar. */
+    host?: 'main';
+    /** Measured width override. Tests pass this so the layout does not wait on the viewport. */
+    width?: number;
+}
+type StudioInjected = {
+    t: Translate;
+} & StudioApi;
+/** Centre page. The slot passes locale `t` and the remote methods; a session id is not required. */
+export declare function StudioMain({ t, listWorks, createWork, addEvidence, callAdapter }: StudioInjected): ReactNode;
+export declare function Studio({ t, api, host, width }: StudioProps): ReactNode;
+export {};
+//# sourceMappingURL=Studio.d.ts.map

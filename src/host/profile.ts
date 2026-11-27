@@ -1,0 +1,27 @@
+/**
+ * Profile directory comes from the host. This module does not invent a home.
+ * Works live in `matrix-studio/works/`. Secrets live beside that directory.
+ */
+import { join } from 'node:path'
+
+export function profileDirectory(ctx: object): string | undefined {
+  try {
+    const profile = (ctx as { profileContext?: { dir?: unknown } }).profileContext?.dir
+    if (typeof profile === 'string' && profile.length > 0) return profile
+  } catch {
+    // profileContext is absent outside a profile launch.
+  }
+  const home = process.env.DSH_HOME
+  if (home === undefined || home.length === 0) return undefined
+  const name = process.env.DSH_PROFILE
+  const profile = name === undefined || name.length === 0 ? 'default' : name
+  return join(home, 'profiles', profile)
+}
+
+export function worksDirectory(profileDir: string): string {
+  return join(profileDir, 'matrix-studio', 'works')
+}
+
+export function secretFile(profileDir: string): string {
+  return join(profileDir, 'matrix-studio', 'secrets.json')
+}

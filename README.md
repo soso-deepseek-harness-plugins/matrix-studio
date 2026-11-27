@@ -1,41 +1,129 @@
 # 矩阵工坊 · matrix-studio
 
-面向自媒体创作者的内容创作与工作流工作台：从选题、撰写，到多平台适配、排期与发布，把一篇内容在微信公众号、小红书上的生产流程收拢到一处。
+`matrix-studio` 是 deepseek-harness 的宿主插件，在中栏提供一个工作台。领域共用同一套壳：作品按领域登记，写在当前 profile 里，不绑定某一场会话。
 
-## 目标
+多媒体运营是第一个启用的领域，不是这个工程的全部。电商和上班已经登记站名，还不能新建作品。以后的领域接在同一套导航、作品库和渠道适配器上。
 
-跨平台运营的痛点通常不在「写」，而在「一稿多发」：同一篇内容要按平台重写标题、改语气、换封面尺寸、拆成长短不一的版本，再逐个渠道排期发布。矩阵工坊希望把这些重复劳动沉淀为可复用、可编排的工作流：
+左侧栏一行「矩阵工坊」打开中栏。没有打开会话也可以进入。多媒体运营里可以切换小红书和公众号；每个渠道有配置、发现、创作三页。配置和发现不属于某一篇作品的状态。
 
-- **内容创作**：在统一的工作区里完成选题、写作与素材整理，保留可追溯的版本。
-- **多平台适配**：按各平台的体裁、长度与风格差异生成对应版本，而不是复制粘贴。
-- **排期与发布**：为不同渠道安排发布时间，跟踪发布状态与后续效果。
+## 环境
 
-## 覆盖渠道
+版本对齐宿主仓库 `/Users/soso/codes/agent/deepseek-harness` 当前的 `0.2.3-alpha.2`。
 
-| 渠道 | 内容形态 |
+| 项 | 要求 |
 | --- | --- |
-| 微信公众号 | 长图文 |
-| 小红书 | 图文笔记 |
+| Node.js | `^24.22.3 \|\| >=26.13.1` |
+| pnpm | `>=11`（本仓库钉在 `pnpm@11.28.5`） |
+| 宿主 dsh | `>=0.2.3-alpha.2 <0.3.0` |
+| cordis | `4.2.0-alpha.1` |
+| `@deepseek-ai/dsh-*` | `0.2.3-alpha.2` |
 
-## 项目状态
+宿主包由宿主提供，插件不重复打包。具体范围见 `package.json` 的 `peerDependencies`。
 
-项目处于**规划阶段**，仓库目前只有协议与说明，尚无实现代码。
+## 编译与打包
 
-需求与设计通过 [OpenSpec](https://github.com/Fission-AI/OpenSpec) 在本地以 spec-driven 方式管理：
-
-```text
-openspec/
-├── config.yaml   项目上下文、约定与产物规则
-├── specs/        已确认的能力规格
-└── changes/      在途变更（提案、设计、任务）；完成后归档到 changes/archive/
+```bash
+pnpm install
+pnpm test
+pnpm run build          # tsc 写出 lib/；tsdown 把网页端打成 lib/client/index.js
+pnpm run check:lib      # 再 build 一次，并核对 lib/ 是否都已提交
+pnpm pack               # 生成 matrix-studio-<version>.tgz
 ```
 
-在 Cursor 中可使用 `.cursor/commands/` 下的 `/opsx-explore`、`/opsx-propose`、`/opsx-apply`、`/opsx-verify`、`/opsx-archive` 等命令推进一个变更。这些规划产物默认不入库，随仓库提交的是最终实现与文档。
+编完应有 `lib/host/index.js`，以及网页端 `lib/client/index.js`。后者是 `window.__ModuleLoader__.load` 工厂，不是 `tsc` 直接吐出的 ESM。`lib/` 随仓库提交，Git 直装用的就是它。包内没有安装期脚本，pnpm 11 不会拦。改完源码要重新 `pnpm run build`，并把 `lib/` 一起提交。
 
-## 参与
+验包：
 
-- 想讨论方向或补充场景：先开一个 issue 描述使用场景与期望效果。
-- 想推进实现：走一遍 OpenSpec 流程，让提案、设计与任务在动手前达成一致。
+```bash
+pnpm run build && pnpm pack
+tar -tzf matrix-studio-*.tgz | head -40
+```
+
+清单里要有 `package/lib/`。
+
+## 安装到 deepseek-harness
+
+装的是已构建的包，安装方不用再 build。`pnpm add matrix-studio` 只进 `node_modules`，不会启用宿主插件。要用中栏，走 `dsh plugin add`。
+
+已安装全局 `dsh` 时：
+
+```bash
+dsh plugin --profile <profile> add matrix-studio
+# 本地目录：dsh plugin --profile web add /path/to/matrix-studio
+# 本地包：  dsh plugin --profile web add ./matrix-studio-<version>.tgz
+# Git 直装：dsh plugin --profile web add github:soso-deepseek-harness-plugins/matrix-studio
+
+dsh web
+```
+
+只有宿主源码、没有全局 `dsh` 时，在宿主根目录用 `pnpm dsh`。不要改宿主仓库本身。
+
+```bash
+cd /path/to/deepseek-harness
+pnpm dsh plugin --profile web add /path/to/matrix-studio
+pnpm dsh --profile web --dump-config    # 应能看到 matrix-studio
+pnpm dsh web
+```
+
+左侧栏出现「矩阵工坊」。点开即是中栏，不需要先选一场会话。
+
+Desktop 的 profile 固定是 `desktop`，应用在跑时 profile 有写锁：先完全退出，再 `plugin add`，然后重开。`DSH_HOME` 要和启动时一致。步骤见 [docs/publish-install.md](docs/publish-install.md)。
+
+## 卸载
+
+卸的是宿主插件层，不是 `pnpm remove`。
+
+```bash
+dsh plugin --profile <profile> remove matrix-studio
+```
+
+只有宿主源码时：
+
+```bash
+cd /path/to/deepseek-harness
+pnpm dsh plugin --profile <profile> remove matrix-studio
+```
+
+应用在跑时先退出再卸。卸完后 Web 刷新或重启，Desktop 重开。`dsh --profile <profile> --dump-config` 里不应再有 `matrix-studio`。
+
+`remove` 不删除 profile 里已经写过的作品和密钥文件：
+
+```text
+$DSH_HOME/profiles/<profile>/matrix-studio/
+```
+
+要连作品一起清掉，再手动删这个目录。
+
+## 收录进 dsh-market
+
+dsh-market 不收插件条目。目录来自 [awesome-dsh-plugin/awesome-dsh-plugin](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin)。`scripts/submit-market.sh` 会检查清单、fork、写条目、推送并开 PR。
+
+```bash
+./scripts/submit-market.sh --dry-run
+./scripts/submit-market.sh
+./scripts/submit-market.sh -y
+```
+
+前置是 `gh auth login`。默认分类是 `workflow`，仓库 owner 是 `soso-deepseek-harness-plugins`。评审看的是 GitHub 上的 `main`：先 `pnpm run build`，把 `lib/` 提交并推送，再跑脚本。
+
+## 目录
+
+```text
+src/
+├── shared/          领域、作品、块、证据、补丁、适配器结果
+├── host/            插件入口、作品库、密钥文件、适配器调度、Remote
+├── channels/        小红书与公众号适配器（当前都返回不可用）
+└── client/          中栏壳：领域、渠道、三页
+scripts/
+├── check-lib.mjs        核对 lib/ 是否已提交
+└── submit-market.sh     向 awesome-dsh-plugin 提交收录 PR
+```
+
+## 文档
+
+编译、打包、安装、卸载、Desktop 联调和常见问题：[docs/publish-install.md](docs/publish-install.md)。
+
+界面总图：[docs/technical-design.html](docs/technical-design.html)。
 
 ## 协议
 
