@@ -10,7 +10,7 @@ describe('domain registry', () => {
       ['office', false],
       ['stock', false],
     ])
-    expect(domainById('media').channels).toEqual(['xhs', 'wx'])
+    expect(domainById('media').channels).toEqual(['wx', 'xhs'])
     expect(domainById('commerce').channels).toEqual([])
     expect(domainById('office').channels).toEqual([])
     expect(domainById('stock').channels).toEqual([])

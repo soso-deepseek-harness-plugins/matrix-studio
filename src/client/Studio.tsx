@@ -5,8 +5,10 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import type { AdapterOutcome } from '../shared/adapter.js'
 import { domains, type ChannelId, type DomainId, type PageId } from '../shared/domain.js'
-import { createWorkId, WORK_TITLE_MAX, type Evidence, type Work, type WorkStatus } from '../shared/work.js'
+import type { AcceptOutcome } from '../shared/patch.js'
+import { createWorkId, WORK_TITLE_MAX, type Evidence, type Patch, type Work, type WorkStatus } from '../shared/work.js'
 import type { StudioApi } from './api.js'
+import { CreationCanvas } from './canvas.js'
 import { Glyph, type GlyphName } from './glyphs.js'
 import { StudioIcon } from './Icon.js'
 import { layoutForWidth, type StudioLayout } from './layout.js'
@@ -71,11 +73,11 @@ type StudioInjected = { t: Translate } & StudioApi
 
 /** Centre page. The slot passes locale `t` and the remote methods; a session id is not required. */
 export function StudioMain({
-  t, listWorks, createWork, addEvidence, renameWork, deleteWork, callAdapter,
+  t, listWorks, createWork, ensureSession, addEvidence, renameWork, deleteWork, acceptPatch, completeTurn, callAdapter,
 }: StudioInjected): ReactNode {
   const api = useMemo<StudioApi>(
-    () => ({ listWorks, createWork, addEvidence, renameWork, deleteWork, callAdapter }),
-    [listWorks, createWork, addEvidence, renameWork, deleteWork, callAdapter],
+    () => ({ listWorks, createWork, ensureSession, addEvidence, renameWork, deleteWork, acceptPatch, completeTurn, callAdapter }),
+    [listWorks, createWork, ensureSession, addEvidence, renameWork, deleteWork, acceptPatch, completeTurn, callAdapter],
   )
   return <Studio t={t} api={api} host="main" />
 }
@@ -100,6 +102,24 @@ export function Studio({ t, api, host, width }: StudioProps): ReactNode {
   const domain = domains.find(item => item.id === domainId)
   const visible = works.filter(work => work.channel === channel)
   const selected = visible.find(work => work.id === selectedId)
+  const unboundId = page === 'create' && selected !== undefined && selected.sessionId === undefined
+    ? selected.id
+    : undefined
+
+  useEffect(() => {
+    if (unboundId === undefined) return
+    let cancel = false
+    void api.ensureSession(unboundId).then(next => {
+      if (cancel || next.sessionId === undefined) return
+      const bound = next.sessionId
+      setWorks(current => current.map(item => (
+        item.id === next.id && item.sessionId === undefined ? { ...item, sessionId: bound } : item
+      )))
+    }, () => {
+      if (!cancel) setNotice(t('sessionMissing'))
+    })
+    return () => { cancel = true }
+  }, [api, unboundId, t])
 
   useEffect(() => {
     let cancel = false
@@ -220,6 +240,14 @@ export function Studio({ t, api, host, width }: StudioProps): ReactNode {
     }
   }
 
+  async function acceptBlock(workId: string, patch: Patch): Promise<AcceptOutcome> {
+    const outcome = await api.acceptPatch(workId, patch)
+    if (outcome.status === 'accepted') {
+      setWorks(current => current.map(item => item.id === outcome.work.id ? outcome.work : item))
+    }
+    return outcome
+  }
+
   const workControls: WorkControls = {
     editingId,
     draftTitle,
@@ -273,6 +301,7 @@ export function Studio({ t, api, host, width }: StudioProps): ReactNode {
           visible={visible}
           selected={selected}
           selectedId={selectedId}
+          channels={activeDomain.channels}
           loading={loading}
           errors={errors}
           notice={notice}
@@ -281,6 +310,7 @@ export function Studio({ t, api, host, width }: StudioProps): ReactNode {
           onSelect={selectWork}
           onCreate={() => { void create() }}
           onKeep={keepEvidence}
+          onAccept={acceptBlock}
           controls={workControls}
         />
       ) : (
@@ -318,6 +348,7 @@ interface EnabledProps {
   visible: Work[]
   selected: Work | undefined
   selectedId: string | undefined
+  channels: readonly ChannelId[]
   loading: boolean
   errors: { id: string; message: string }[]
   notice: string | undefined
@@ -326,6 +357,7 @@ interface EnabledProps {
   onSelect: (id: string) => void
   onCreate: () => void
   onKeep: (evidence: Evidence) => Promise<void>
+  onAccept: (workId: string, patch: Patch) => Promise<AcceptOutcome>
   controls: WorkControls
 }
 
@@ -335,7 +367,7 @@ function EnabledDomain(props: EnabledProps): ReactNode {
     <div className="matrix-studio-split">
       <div className="matrix-studio-list">
         <div className="matrix-studio-sub" role="tablist" aria-label={t('channels')}>
-          {(['xhs', 'wx'] as const).map(item => (
+          {props.channels.map(item => (
             <button
               key={item}
               type="button"
@@ -417,6 +449,7 @@ function EnabledDomain(props: EnabledProps): ReactNode {
           selected={selected}
           controls={props.controls}
           onKeep={props.onKeep}
+          onAccept={props.onAccept}
         />
       </div>
     </div>
@@ -424,7 +457,7 @@ function EnabledDomain(props: EnabledProps): ReactNode {
 }
 
 function PageBody({
-  t, api, channel, page, selected, controls, onKeep,
+  t, api, channel, page, selected, controls, onKeep, onAccept,
 }: {
   t: Translate
   api: StudioApi
@@ -433,12 +466,13 @@ function PageBody({
   selected: Work | undefined
   controls: WorkControls
   onKeep: (evidence: Evidence) => Promise<void>
+  onAccept: (workId: string, patch: Patch) => Promise<AcceptOutcome>
 }): ReactNode {
   if (page === 'config') return <ConfigPage t={t} api={api} channel={channel} />
   if (page === 'discover') {
     return <DiscoverPage t={t} api={api} channel={channel} selected={selected} onKeep={onKeep} />
   }
-  return <CreatePage t={t} selected={selected} controls={controls} />
+  return <CreatePage t={t} api={api} selected={selected} controls={controls} onAccept={onAccept} />
 }
 
 function WorkRow({
@@ -669,11 +703,13 @@ function DiscoverPage({
 }
 
 function CreatePage({
-  t, selected, controls,
+  t, api, selected, controls, onAccept,
 }: {
   t: Translate
+  api: StudioApi
   selected: Work | undefined
   controls: WorkControls
+  onAccept: (workId: string, patch: Patch) => Promise<AcceptOutcome>
 }): ReactNode {
   const editing = selected !== undefined && controls.editingId === selected.id
   const draft = controls.draftTitle.trim()
@@ -682,47 +718,37 @@ function CreatePage({
     : editing
       ? (draft.length > 0 ? draft : t('untitled'))
       : (selected.title.length > 0 ? selected.title : t('untitled'))
-  return (
-    <section className="matrix-studio-page" data-page="create">
-      {selected === undefined ? (
+  if (selected === undefined) {
+    return (
+      <section className="matrix-studio-page" data-page="create">
         <div className="matrix-studio-empty">
           <span className="matrix-studio-empty-mark" aria-hidden="true"><Glyph name="create" size={20} /></span>
           <p className="matrix-studio-muted">{t('noSelection')}</p>
           <p className="matrix-studio-hint">{t('createLead')}</p>
         </div>
-      ) : (
-        <>
-          <article className="matrix-studio-sheet">
-            <div className="matrix-studio-sheet-head">
-              <h2>{title}</h2>
-              <WorkActions t={t} work={selected} controls={controls} />
-            </div>
-            <div className="matrix-studio-meta">
-              <span className="matrix-studio-chip" data-channel={selected.channel}>
-                <Glyph name={CHANNEL_GLYPH[selected.channel]} size={13} />
-                {t(CHANNEL_LABEL[selected.channel])}
-              </span>
-              <span className="matrix-studio-status" data-status={selected.status}>
-                {t(STATUS_LABEL[selected.status])}
-              </span>
-            </div>
-            <div className="matrix-studio-evidence-block">
-              <h3>{t('evidence')}</h3>
-              {selected.evidence.length > 0 ? (
-                <ul className="matrix-studio-evidence" aria-label={t('evidence')}>
-                  {selected.evidence.map(item => (
-                    <li key={item.id}>
-                      <Glyph name="pin" size={13} />
-                      <span>{item.excerpt}</span>
-                    </li>
-                  ))}
-                </ul>
-              ) : <p className="matrix-studio-hint">{t('noEvidence')}</p>}
-            </div>
-          </article>
-          <p className="matrix-studio-note">{t('createLead')}</p>
-        </>
-      )}
+      </section>
+    )
+  }
+  const work = selected
+  return (
+    <section className="matrix-studio-page" data-page="create">
+      <div className="matrix-studio-meta">
+        <span className="matrix-studio-chip" data-channel={work.channel}>
+          <Glyph name={CHANNEL_GLYPH[work.channel]} size={13} />
+          {t(CHANNEL_LABEL[work.channel])}
+        </span>
+        <span className="matrix-studio-status" data-status={work.status}>
+          {t(STATUS_LABEL[work.status])}
+        </span>
+      </div>
+      <CreationCanvas
+        t={t}
+        work={work}
+        title={title}
+        actions={<WorkActions t={t} work={work} controls={controls} />}
+        completeTurn={api.completeTurn}
+        onAccept={patch => onAccept(work.id, patch)}
+      />
     </section>
   )
 }

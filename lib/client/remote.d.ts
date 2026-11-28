@@ -5,14 +5,19 @@
  */
 import type { RemoteResult, TypertRemoteContribution, TypertRemoteNamespace } from '@deepseek-ai/dsh-typert-protocol';
 import type { AdapterOutcome } from '../shared/adapter.js';
-import type { Evidence, Work, WorkList } from '../shared/work.js';
+import type { AcceptOutcome, Selection, TurnResult } from '../shared/patch.js';
+import type { Evidence, Patch, Work, WorkList } from '../shared/work.js';
 declare module '@deepseek-ai/dsh-typert-protocol' {
     interface TypertRemoteMap {
         'studio/listWorks'(signal?: AbortSignal): Promise<RemoteResult<WorkList>>;
         'studio/createWork'(channel: string, signal?: AbortSignal): Promise<RemoteResult<Work>>;
+        'studio/ensureSession'(workId: string, signal?: AbortSignal): Promise<RemoteResult<Work>>;
         'studio/addEvidence'(workId: string, evidence: Evidence, signal?: AbortSignal): Promise<RemoteResult<Work>>;
         'studio/renameWork'(workId: string, title: string, signal?: AbortSignal): Promise<RemoteResult<Work>>;
         'studio/deleteWork'(workId: string, signal?: AbortSignal): Promise<RemoteResult<string>>;
+        'studio/acceptPatch'(workId: string, patch: Patch, signal?: AbortSignal): Promise<RemoteResult<AcceptOutcome>>;
+        'studio/completeTurn'(workId: string, text: string, selection: Selection | null, signal?: AbortSignal): Promise<RemoteResult<TurnResult>>;
+        'studio/interpretTurn'(payload: string, signal?: AbortSignal): Promise<RemoteResult<TurnResult>>;
         'studio/callAdapter'(channel: string, method: string, input: string, signal?: AbortSignal): Promise<RemoteResult<AdapterOutcome>>;
     }
     interface TypertRemoteNamespaceMap {

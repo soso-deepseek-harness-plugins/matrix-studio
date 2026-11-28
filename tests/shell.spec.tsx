@@ -6,7 +6,8 @@ import type { StudioApi } from '../src/client/api.ts'
 import { en, zh, type StudioKey } from '../src/client/locales.ts'
 import { COMPACT_MIN_PX } from '../src/client/layout.ts'
 import { Studio, StudioMain } from '../src/client/Studio.tsx'
-import { createBlock, newWork, withEvidence, type Evidence, type Work } from '../src/shared/work.ts'
+import { acceptPatch } from '../src/shared/patch.ts'
+import { createBlock, newWork, withEvidence, type Evidence, type Patch, type Work } from '../src/shared/work.ts'
 import type { ChannelId } from '../src/shared/domain.ts'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
@@ -38,8 +39,17 @@ function memoryApi(initial: Work[] = [], errors: { id: string; message: string }
     async createWork(channel: ChannelId) {
       api.created.push(channel)
       const work = newWork(channel, `made-${api.created.length}`, '')
+      work.sessionId = `session-${work.id}`
       works.push(work)
       return structuredClone(work)
+    },
+    async ensureSession(workId: string) {
+      const index = works.findIndex(work => work.id === workId)
+      if (index < 0) throw new Error('missing work')
+      if (works[index].sessionId !== undefined) return structuredClone(works[index])
+      const next = { ...structuredClone(works[index]), sessionId: `session-${workId}` }
+      works[index] = next
+      return structuredClone(next)
     },
     async addEvidence(workId: string, evidence: Evidence) {
       const index = works.findIndex(work => work.id === workId)
@@ -59,6 +69,18 @@ function memoryApi(initial: Work[] = [], errors: { id: string; message: string }
       const index = works.findIndex(work => work.id === workId)
       if (index < 0) throw new Error('missing work')
       works.splice(index, 1)
+    },
+    async acceptPatch(workId: string, patch: Patch) {
+      const index = works.findIndex(work => work.id === workId)
+      if (index < 0) throw new Error('missing work')
+      const outcome = acceptPatch(works[index], patch)
+      if (outcome.status === 'accepted') works[index] = outcome.work
+      return outcome.status === 'accepted'
+        ? { status: 'accepted' as const, work: structuredClone(outcome.work) }
+        : outcome
+    },
+    async completeTurn() {
+      return { prose: '', patches: [], unavailable: 'no-work-turn' as const }
     },
     async callAdapter() {
       return { status: 'unavailable', reason: 'adapter-unavailable' }
@@ -115,9 +137,12 @@ describe('studio shell', () => {
         t={translate('zh')}
         listWorks={api.listWorks}
         createWork={api.createWork}
+        ensureSession={api.ensureSession}
         addEvidence={api.addEvidence}
         renameWork={api.renameWork}
         deleteWork={api.deleteWork}
+        acceptPatch={api.acceptPatch}
+        completeTurn={api.completeTurn}
         callAdapter={api.callAdapter}
       />,
     )
@@ -130,6 +155,8 @@ describe('studio shell', () => {
     expect(buttonNamed(view.host, '配置')).toBeTruthy()
     expect(buttonNamed(view.host, '发现')).toBeTruthy()
     expect(buttonNamed(view.host, '创作')).toBeTruthy()
+    const tabs = [...view.host.querySelectorAll('.matrix-studio-sub [data-channel]')]
+    expect(tabs.map(tab => tab.getAttribute('data-channel'))).toEqual(['wx', 'xhs'])
   })
 
   it('switches the three pages without changing the selected work', async () => {

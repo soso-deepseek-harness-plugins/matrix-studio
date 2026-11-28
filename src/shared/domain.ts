@@ -25,7 +25,7 @@ export const domains: readonly Domain[] = [
     id: 'media',
     enabled: true,
     stages: [],
-    channels: ['xhs', 'wx'],
+    channels: ['wx', 'xhs'],
   },
   {
     id: 'commerce',

@@ -46,6 +46,11 @@ export interface Work {
   title: string
   blocks: Block[]
   evidence: Evidence[]
+  /**
+   * Harness session bound to this work.
+   * Absent on files written before binding existed. The transcript stays in the host session.
+   */
+  sessionId?: string
 }
 
 export class WorkStoreError extends Error {
@@ -72,6 +77,10 @@ export function createWorkId(): string {
 export function assertWorkId(id: string): string {
   if (!ID_PATTERN.test(id)) throw new WorkStoreError('invalid work id')
   return id
+}
+
+export function assertSessionId(id: unknown): string {
+  return readId(id, 'session id')
 }
 
 export function createBlock(id: string, kind: string, text: string): Block {
@@ -120,6 +129,16 @@ export function createPatch(blockId: string, baseRevision: number, replacement: 
   return { blockId, baseRevision, replacement }
 }
 
+/** Record the harness session id. Block text, revision, and evidence stay as they were. */
+export function withSession(work: Work, sessionId: string): Work {
+  return {
+    ...work,
+    sessionId: assertSessionId(sessionId),
+    blocks: work.blocks.map(block => ({ ...block })),
+    evidence: work.evidence.map(item => ({ ...item })),
+  }
+}
+
 export function parseWork(input: unknown): Work {
   if (input === null || typeof input !== 'object' || Array.isArray(input)) {
     throw new WorkStoreError('work must be an object')
@@ -138,6 +157,7 @@ export function parseWork(input: unknown): Work {
     title: raw.title,
     blocks: parseBlocks(raw.blocks, channel),
     evidence: parseEvidence(raw.evidence),
+    ...(raw.sessionId === undefined ? {} : { sessionId: assertSessionId(raw.sessionId) }),
   }
 }
 

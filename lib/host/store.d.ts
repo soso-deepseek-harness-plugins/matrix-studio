@@ -1,7 +1,12 @@
 import type { ChannelId } from '../shared/domain.js';
-import { type Evidence, type Work, type WorkList } from '../shared/work.js';
+import { type AcceptOutcome } from '../shared/patch.js';
+import { type Evidence, type Patch, type Work, type WorkList } from '../shared/work.js';
 export type { WorkList };
-export declare function saveWork(worksDir: string, input: unknown): Promise<Work>;
+export interface SaveOptions {
+    /** Set only by accept. Other writes must keep each stored block revision. */
+    acceptRevision?: boolean;
+}
+export declare function saveWork(worksDir: string, input: unknown, options?: SaveOptions): Promise<Work>;
 export declare function readWork(worksDir: string, id: string): Promise<Work>;
 export declare function listWorks(worksDir: string): Promise<WorkList>;
 export declare class WorkStore {
@@ -13,6 +18,12 @@ export declare class WorkStore {
      * Keep a source on the work. Block text and revision numbers stay as they were.
      */
     addEvidence(workId: string, evidence: Evidence): Promise<Work>;
+    /**
+     * Write one accepted patch. A mismatched revision is refused and the file stays as stored.
+     */
+    accept(workId: string, patch: Patch): Promise<AcceptOutcome>;
+    /** Store the harness session id. The chat transcript is not copied onto the work. */
+    attachSession(workId: string, sessionId: string): Promise<Work>;
     /** Change the title only. Channel, status, blocks, and evidence stay on disk as stored. */
     rename(workId: string, title: string): Promise<Work>;
     remove(workId: string): Promise<void>;

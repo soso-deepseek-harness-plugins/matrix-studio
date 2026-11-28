@@ -5,7 +5,8 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import { apply, inject } from '../src/host/index.ts'
 import { readWork, saveWork } from '../src/host/store.ts'
-import { createBlock } from '../src/shared/work.ts'
+import { createBlock, createPatch } from '../src/shared/work.ts'
+import { MemorySessions } from './harness.ts'
 
 const previous = {
   home: process.env.DSH_HOME,
@@ -37,8 +38,11 @@ describe('host plugin', () => {
     delete process.env.DSH_HOME
     const profile = await mkdtemp(join(tmpdir(), 'matrix-studio-profile-'))
     try {
-      const first = apply(new Context(), { profileDir: profile })
+      const firstCtx = new Context()
+      new MemorySessions(firstCtx)
+      const first = apply(firstCtx, { profileDir: profile })
       const created = await first.createWork('wx')
+      expect(created.sessionId).toBe('session-1')
       expect(created.channel).toBe('wx')
       expect(created.status).toBe('创作中')
       const worksDir = join(profile, 'matrix-studio', 'works')
@@ -62,6 +66,7 @@ describe('host plugin', () => {
       expect(await readWork(worksDir, created.id)).toMatchObject({
         channel: 'wx',
         status: '创作中',
+        sessionId: 'session-1',
         blocks: [{ id: 'block1', revision: 1, text: '原文' }],
         evidence: [{ id: 'evidence1', excerpt: '水槽宽度' }],
       })
@@ -71,6 +76,43 @@ describe('host plugin', () => {
       expect(await second.deleteWork(created.id)).toBe(created.id)
       const third = apply(new Context(), { profileDir: profile })
       expect(await third.listWorks()).toEqual({ works: [], errors: [] })
+    } finally {
+      await rm(profile, { recursive: true, force: true })
+    }
+  })
+
+  it('refuses a turn when the host cannot submit one, and still accepts a patch', async () => {
+    const profile = await mkdtemp(join(tmpdir(), 'matrix-studio-profile-'))
+    try {
+      const ctx = new Context()
+      new MemorySessions(ctx)
+      const remote = apply(ctx, { profileDir: profile })
+      const created = await remote.createWork('xhs')
+      const worksDir = join(profile, 'matrix-studio', 'works')
+      await saveWork(worksDir, {
+        ...created,
+        blocks: [createBlock('block1', 'paragraph', '原文')],
+      })
+      const turned = await remote.completeTurn(created.id, '再口语一点', {
+        blockId: 'block1',
+        quote: '原文',
+        revision: 1,
+      })
+      expect(turned).toEqual({ prose: '', patches: [], unavailable: 'no-work-turn' })
+      expect((await readWork(worksDir, created.id)).blocks[0]).toEqual({
+        id: 'block1',
+        kind: 'paragraph',
+        revision: 1,
+        text: '原文',
+      })
+      const accepted = await remote.acceptPatch(created.id, createPatch('block1', 1, '新的一段'))
+      expect(accepted).toMatchObject({
+        status: 'accepted',
+        work: { blocks: [{ id: 'block1', revision: 2, text: '新的一段' }] },
+      })
+      const stale = await remote.acceptPatch(created.id, createPatch('block1', 1, '旧补丁'))
+      expect(stale).toEqual({ status: 'stale' })
+      expect((await readWork(worksDir, created.id)).blocks[0].revision).toBe(2)
     } finally {
       await rm(profile, { recursive: true, force: true })
     }

@@ -10,7 +10,8 @@ import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type { RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
 import type { AdapterOutcome } from '../shared/adapter.js'
 import type { ChannelId } from '../shared/domain.js'
-import type { Evidence, Work, WorkList } from '../shared/work.js'
+import type { AcceptOutcome, Selection, TurnResult } from '../shared/patch.js'
+import type { Evidence, Patch, Work, WorkList } from '../shared/work.js'
 import type { StudioApi } from './api.js'
 import { StudioIcon } from './Icon.js'
 import { en, NS, zh } from './locales.js'
@@ -44,6 +45,7 @@ export async function apply(ctx: Context): Promise<void> {
     const api: StudioApi = {
       listWorks: () => unwrap(studioCtx.remote.studio.listWorks()),
       createWork: (channel: ChannelId) => unwrap<Work>(studioCtx.remote.studio.createWork(channel)),
+      ensureSession: (workId: string) => unwrap<Work>(studioCtx.remote.studio.ensureSession(workId)),
       addEvidence: (workId: string, evidence: Evidence) => (
         unwrap<Work>(studioCtx.remote.studio.addEvidence(workId, evidence))
       ),
@@ -53,6 +55,12 @@ export async function apply(ctx: Context): Promise<void> {
       deleteWork: async (workId: string) => {
         await unwrap(studioCtx.remote.studio.deleteWork(workId))
       },
+      acceptPatch: (workId: string, patch: Patch) => (
+        unwrap<AcceptOutcome>(studioCtx.remote.studio.acceptPatch(workId, patch))
+      ),
+      completeTurn: (workId: string, text: string, selection: Selection | undefined) => (
+        unwrap<TurnResult>(studioCtx.remote.studio.completeTurn(workId, text, selection ?? null))
+      ),
       callAdapter: (channel, method, input = '') => (
         unwrap<AdapterOutcome>(studioCtx.remote.studio.callAdapter(channel, method, input))
       ),

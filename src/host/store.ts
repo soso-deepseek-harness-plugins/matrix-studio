@@ -7,14 +7,17 @@ import { join } from 'node:path'
 import type { ChannelId } from '../shared/domain.js'
 import { channelCreatable } from '../shared/domain.js'
 import { findSecret, SecretFieldError } from '../shared/secret.js'
+import { acceptPatch, type AcceptOutcome } from '../shared/patch.js'
 import {
   assertWorkId,
   newWork,
   parseWork,
   withEvidence,
+  withSession,
   withTitle,
   WorkStoreError,
   type Evidence,
+  type Patch,
   type Work,
   type WorkFileError,
   type WorkList,
@@ -22,10 +25,16 @@ import {
 
 export type { WorkList }
 
-export async function saveWork(worksDir: string, input: unknown): Promise<Work> {
+export interface SaveOptions {
+  /** Set only by accept. Other writes must keep each stored block revision. */
+  acceptRevision?: boolean
+}
+
+export async function saveWork(worksDir: string, input: unknown, options?: SaveOptions): Promise<Work> {
   const secret = findSecret(input)
   if (secret !== undefined) throw new SecretFieldError(secret)
   const work = parseWork(input)
+  if (options?.acceptRevision !== true) await assertRevisionsHeld(worksDir, work)
   await mkdir(worksDir, { recursive: true })
   const target = join(worksDir, `${work.id}.json`)
   const temp = join(worksDir, `.${work.id}.${process.pid}.${Date.now()}.tmp`)
@@ -37,6 +46,22 @@ export async function saveWork(worksDir: string, input: unknown): Promise<Work> 
     throw error
   }
   return work
+}
+
+/** A later save cannot change a block revision that is already on disk. */
+async function assertRevisionsHeld(worksDir: string, next: Work): Promise<void> {
+  let previous: Work
+  try {
+    previous = await readWork(worksDir, next.id)
+  } catch {
+    return
+  }
+  for (const block of next.blocks) {
+    const prior = previous.blocks.find(item => item.id === block.id)
+    if (prior !== undefined && prior.revision !== block.revision) {
+      throw new WorkStoreError('revision change requires accept')
+    }
+  }
 }
 
 export async function readWork(worksDir: string, id: string): Promise<Work> {
@@ -89,6 +114,25 @@ export class WorkStore {
     if (this.worksDir === undefined) throw new WorkStoreError('no-profile')
     const current = await readWork(this.worksDir, workId)
     return saveWork(this.worksDir, withEvidence(current, evidence))
+  }
+
+  /**
+   * Write one accepted patch. A mismatched revision is refused and the file stays as stored.
+   */
+  async accept(workId: string, patch: Patch): Promise<AcceptOutcome> {
+    if (this.worksDir === undefined) throw new WorkStoreError('no-profile')
+    const current = await readWork(this.worksDir, assertWorkId(workId))
+    const outcome = acceptPatch(current, patch)
+    if (outcome.status !== 'accepted') return outcome
+    return { status: 'accepted', work: await saveWork(this.worksDir, outcome.work, { acceptRevision: true }) }
+  }
+
+  /** Store the harness session id. The chat transcript is not copied onto the work. */
+  async attachSession(workId: string, sessionId: string): Promise<Work> {
+    if (this.worksDir === undefined) throw new WorkStoreError('no-profile')
+    const current = await readWork(this.worksDir, assertWorkId(workId))
+    if (current.sessionId !== undefined) return current
+    return saveWork(this.worksDir, withSession(current, sessionId))
   }
 
   /** Change the title only. Channel, status, blocks, and evidence stay on disk as stored. */
