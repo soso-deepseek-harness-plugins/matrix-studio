@@ -14,11 +14,13 @@ import {
   parseWork,
   withEvidence,
   withSession,
+  withStatus,
   withTitle,
   WorkStoreError,
   type Evidence,
   type Patch,
   type Work,
+  type WorkStatus,
   type WorkFileError,
   type WorkList,
 } from '../shared/work.js'
@@ -133,6 +135,13 @@ export class WorkStore {
     const current = await readWork(this.worksDir, assertWorkId(workId))
     if (current.sessionId !== undefined) return current
     return saveWork(this.worksDir, withSession(current, sessionId))
+  }
+
+  /** Change the status only. Channel, title, blocks, and evidence stay on disk as stored. */
+  async setStatus(workId: string, status: WorkStatus): Promise<Work> {
+    if (this.worksDir === undefined) throw new WorkStoreError('no-profile')
+    const current = await readWork(this.worksDir, assertWorkId(workId))
+    return saveWork(this.worksDir, withStatus(current, status))
   }
 
   /** Change the title only. Channel, status, blocks, and evidence stay on disk as stored. */

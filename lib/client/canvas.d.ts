@@ -7,13 +7,34 @@ import { type AcceptOutcome, type Selection, type TurnResult } from '../shared/p
 import type { Patch, Work } from '../shared/work.js';
 import type { StudioKey } from './locales.js';
 type Translate = (key: StudioKey, params?: Record<string, unknown>) => string;
-export declare function CreationCanvas({ t, work, title, actions, completeTurn, onAccept, }: {
+export interface PublishControls {
+    account?: string;
+    notice?: string;
+    blocked?: 'logged-out' | 'captcha' | 'not-installed';
+    onFill: () => void;
+    onSubmit: () => void;
+    onOpenConfig: () => void;
+}
+export interface CoverUpload {
+    filename: string;
+    mime: string;
+    base64: string;
+}
+export interface WxDraftControls {
+    available: boolean;
+    notice?: string;
+    onOpenConfig: () => void;
+    onWrite: (cover: CoverUpload) => void;
+}
+export declare function CreationCanvas({ t, work, title, actions, completeTurn, onAccept, publish, wxDraft, }: {
     t: Translate;
     work: Work;
     title: string;
     actions: ReactNode;
     completeTurn: (workId: string, text: string, selection: Selection | undefined) => Promise<TurnResult>;
     onAccept: (patch: Patch) => Promise<AcceptOutcome>;
+    publish?: PublishControls;
+    wxDraft?: WxDraftControls;
 }): ReactNode;
 export {};
 //# sourceMappingURL=canvas.d.ts.map

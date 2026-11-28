@@ -38,6 +38,11 @@ export interface Patch {
   replacement: string
 }
 
+/** Official draft id returned after a successful write. The secret store does not hold this. */
+export interface DeliveryReceipt {
+  draftId: string
+}
+
 export interface Work {
   version: typeof WORK_VERSION
   id: string
@@ -51,6 +56,8 @@ export interface Work {
    * Absent on files written before binding existed. The transcript stays in the host session.
    */
   sessionId?: string
+  /** Present after a draft write. Absent on works that have not been delivered. */
+  receipt?: DeliveryReceipt
 }
 
 export class WorkStoreError extends Error {
@@ -112,6 +119,24 @@ export function withEvidence(work: Work, evidence: Evidence): Work {
   }
 }
 
+/** Replace the status. Block text, revision, title, and evidence stay as they were. */
+export function withStatus(work: Work, status: WorkStatus): Work {
+  return {
+    ...work,
+    status,
+    blocks: work.blocks.map(block => ({ ...block })),
+    evidence: work.evidence.map(item => ({ ...item })),
+  }
+}
+
+/** Record a draft id and mark the work delivered. Block text and revision stay as they were. */
+export function withDelivery(work: Work, draftId: string): Work {
+  return {
+    ...withStatus(work, '已交付'),
+    receipt: { draftId: readDraftId(draftId) },
+  }
+}
+
 /** Replace the title. Block text, revision, status, and evidence stay as they were. */
 export function withTitle(work: Work, title: string): Work {
   const next = title.trim()
@@ -158,7 +183,25 @@ export function parseWork(input: unknown): Work {
     blocks: parseBlocks(raw.blocks, channel),
     evidence: parseEvidence(raw.evidence),
     ...(raw.sessionId === undefined ? {} : { sessionId: assertSessionId(raw.sessionId) }),
+    ...(raw.receipt === undefined ? {} : { receipt: parseReceipt(raw.receipt) }),
   }
+}
+
+function readDraftId(value: string): string {
+  const draftId = value.trim()
+  if (draftId.length === 0 || draftId.length > 128 || /\s/.test(draftId)) {
+    throw new WorkStoreError('invalid receipt')
+  }
+  return draftId
+}
+
+function parseReceipt(value: unknown): DeliveryReceipt {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+    throw new WorkStoreError('invalid receipt')
+  }
+  const draftId = (value as { draftId?: unknown }).draftId
+  if (typeof draftId !== 'string') throw new WorkStoreError('invalid receipt')
+  return { draftId: readDraftId(draftId) }
 }
 
 function readId(value: unknown, label: string): string {

@@ -26,6 +26,10 @@ export interface Patch {
     baseRevision: number;
     replacement: string;
 }
+/** Official draft id returned after a successful write. The secret store does not hold this. */
+export interface DeliveryReceipt {
+    draftId: string;
+}
 export interface Work {
     version: typeof WORK_VERSION;
     id: string;
@@ -39,6 +43,8 @@ export interface Work {
      * Absent on files written before binding existed. The transcript stays in the host session.
      */
     sessionId?: string;
+    /** Present after a draft write. Absent on works that have not been delivered. */
+    receipt?: DeliveryReceipt;
 }
 export declare class WorkStoreError extends Error {
     constructor(message: string);
@@ -62,6 +68,10 @@ export declare function newWork(channel: ChannelId, id?: string, title?: string)
  * This does not write the file.
  */
 export declare function withEvidence(work: Work, evidence: Evidence): Work;
+/** Replace the status. Block text, revision, title, and evidence stay as they were. */
+export declare function withStatus(work: Work, status: WorkStatus): Work;
+/** Record a draft id and mark the work delivered. Block text and revision stay as they were. */
+export declare function withDelivery(work: Work, draftId: string): Work;
 /** Replace the title. Block text, revision, status, and evidence stay as they were. */
 export declare function withTitle(work: Work, title: string): Work;
 /** A patch record. Creating one does not read or write a work. */

@@ -8,7 +8,9 @@ import type { ChannelId } from '../shared/domain.js'
 import type { AdapterOutcome } from '../shared/adapter.js'
 import type { AcceptOutcome, Selection, TurnResult } from '../shared/patch.js'
 import { WorkStoreError, type Evidence, type Patch, type Work, type WorkList } from '../shared/work.js'
-import { dispatchAdapter } from './adapters.js'
+import { dispatchAdapter, invokeAdapter } from './adapters.js'
+import { wxAdapterFor } from './wx.js'
+import { publishXhs } from './xhs-publish.js'
 import { profileDirectory, worksDirectory } from './profile.js'
 import { ensureSecretStore } from './secrets.js'
 import { openSession, registerPatchTool } from './session.js'
@@ -118,6 +120,8 @@ export class StudioRemote extends TypertRemoteService {
 
   @Remote
   async callAdapter(channel: string, method: string, input: string): Promise<AdapterOutcome> {
+    if (channel === 'xhs' && method === 'deliver') return publishXhs(this.store, input)
+    if (channel === 'wx') return invokeAdapter(wxAdapterFor(this.profileDir, this.store), method, input)
     return dispatchAdapter(channel, method, input)
   }
 }

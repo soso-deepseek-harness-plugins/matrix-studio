@@ -1,0 +1,293 @@
+import { mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, describe, expect, it } from 'vitest'
+import { articleFromHtml, evidenceFromArticle, hitsFromHtml } from '../src/channels/wx/articles.ts'
+import { createWxAdapter, type WxVault } from '../src/channels/wx/adapter.ts'
+import type { WxHttp } from '../src/channels/wx/http.ts'
+import { explainWechatError } from '../src/channels/wx/probe.ts'
+import { readWxCredentials, writeWxCredentials } from '../src/host/secrets.ts'
+import { secretFile, worksDirectory } from '../src/host/profile.ts'
+import { readWork, saveWork, WorkStore } from '../src/host/store.ts'
+import { createBlock, withEvidence } from '../src/shared/work.ts'
+
+const APP_ID = 'wx1234567890abcd'
+const APP_SECRET = '0123456789abcdef0123456789abcdef'
+const TOKEN = 'TOKENVALUE7200'
+
+const directories: string[] = []
+
+afterEach(async () => {
+  await Promise.all(directories.splice(0).map(dir => rm(dir, { recursive: true, force: true })))
+})
+
+async function tempDir(): Promise<string> {
+  const dir = await mkdtemp(join(tmpdir(), 'matrix-studio-wx-'))
+  directories.push(dir)
+  return dir
+}
+
+function scriptedHttp(handler: (url: string, method: string, body?: string) => unknown): WxHttp & { urls: string[] } {
+  const urls: string[] = []
+  return {
+    urls,
+    async get(url) {
+      urls.push(url)
+      return { status: 200, text: JSON.stringify(handler(url, 'GET')) }
+    },
+    async postJson(url, body) {
+      urls.push(url)
+      return { status: 200, text: JSON.stringify(handler(url, 'POST', JSON.stringify(body))) }
+    },
+    async postForm(url) {
+      urls.push(url)
+      return { status: 200, text: JSON.stringify(handler(url, 'FORM')) }
+    },
+  }
+}
+
+function vaultFor(profile: string): WxVault {
+  return {
+    read: () => readWxCredentials(profile),
+    write: credentials => writeWxCredentials(profile, credentials),
+  }
+}
+
+const ARTICLE_URL = 'https://mp.weixin.qq.com/s?__biz=biz&mid=1&idx=1&sn=articleSn1'
+const ARTICLE_HTML = [
+  '<html><head><meta property="og:title" content="水槽量完再买" /></head>',
+  '<body><div id="js_content"><p>嵌入宽度不够。</p></div>',
+  '<script>var ct = "1700000000";</script></body></html>',
+].join('')
+
+describe('wechat channel', () => {
+  it('stores credentials owner-only, masks them, and does not copy them onto a work', async () => {
+    const profile = await tempDir()
+    const http = scriptedHttp(url => {
+      if (url.includes('/cgi-bin/token')) return { errcode: 40125, errmsg: 'invalid appsecret' }
+      throw new Error(`unexpected ${url}`)
+    })
+    const adapter = createWxAdapter({ http, vault: vaultFor(profile) })
+    const outcome = await adapter.startLogin(JSON.stringify({ appId: APP_ID, appSecret: APP_SECRET }))
+    expect(outcome).toMatchObject({
+      status: 'denied',
+      loggedIn: false,
+      reason: 'credentials',
+      appIdMask: '••••abcd',
+      secretMask: '••••cdef',
+    })
+    expect(JSON.stringify(outcome)).not.toContain(APP_SECRET)
+    expect(JSON.stringify(outcome)).not.toContain(TOKEN)
+    expect(http.urls).toHaveLength(1)
+    expect(http.urls[0]).toContain('/cgi-bin/token')
+    expect(http.urls[0]).not.toContain('draft')
+    const secretPath = secretFile(profile)
+    expect((await stat(secretPath)).mode & 0o777).toBe(0o600)
+    const secretText = await readFile(secretPath, 'utf8')
+    expect(secretText).toContain(APP_SECRET)
+    expect(secretText).not.toContain('access_token')
+    const works = worksDirectory(profile)
+    const store = new WorkStore(works)
+    const work = await store.create('wx')
+    const stored = await readFile(join(works, `${work.id}.json`), 'utf8')
+    expect(stored).not.toContain(APP_SECRET)
+    expect(stored).not.toContain(APP_ID)
+  })
+
+  it('names permission, whitelist, and unknown platform errors, and skips the draft call', async () => {
+    expect(explainWechatError(48001, 'api unauthorized')).toEqual({ code: 'permission' })
+    expect(explainWechatError(40164, 'invalid ip 1.2.3.4, not in whitelist')).toEqual({ code: 'whitelist' })
+    expect(explainWechatError(99999, 'system busy hint')).toEqual({ code: 'platform', detail: 'system busy hint' })
+
+    const profile = await tempDir()
+    const cases = [
+      { errcode: 48001, errmsg: 'api unauthorized', reason: 'permission' },
+      { errcode: 40164, errmsg: 'invalid ip, not in whitelist', reason: 'whitelist' },
+      { errcode: 99999, errmsg: 'system busy hint', reason: 'platform' },
+    ]
+    for (const item of cases) {
+      const http = scriptedHttp(url => {
+        if (url.includes('/cgi-bin/token')) return { access_token: TOKEN, expires_in: 7200 }
+        if (url.includes('/cgi-bin/draft/count')) return { errcode: item.errcode, errmsg: item.errmsg }
+        throw new Error(`unexpected ${url}`)
+      })
+      const adapter = createWxAdapter({ http, vault: vaultFor(profile) })
+      await writeWxCredentials(profile, { appId: APP_ID, appSecret: APP_SECRET })
+      const outcome = await adapter.loginStatus()
+      expect(outcome.reason).toBe(item.reason)
+      expect(outcome.loggedIn).toBe(false)
+      if (item.reason === 'platform') expect(outcome.detail).toBe('system busy hint')
+      expect(http.urls.some(url => url.includes('add_material') || url.includes('draft/add'))).toBe(false)
+      expect(JSON.stringify(outcome)).not.toContain(APP_SECRET)
+      expect(JSON.stringify(outcome)).not.toContain(TOKEN)
+    }
+  })
+
+  it('does not call the draft API without a cover or while a patch is pending', async () => {
+    const profile = await tempDir()
+    const http = scriptedHttp(() => {
+      throw new Error('no request')
+    })
+    const store = new WorkStore(worksDirectory(profile))
+    const created = await store.create('wx')
+    const adapter = createWxAdapter({
+      http,
+      vault: vaultFor(profile),
+      works: {
+        read: id => readWork(store.worksDir as string, id),
+        save: work => saveWork(store.worksDir as string, work),
+      },
+    })
+    await writeWxCredentials(profile, { appId: APP_ID, appSecret: APP_SECRET })
+    const missing = await adapter.deliver(JSON.stringify({ workId: created.id }))
+    expect(missing).toMatchObject({ status: 'denied', reason: 'cover' })
+    const pending = await adapter.deliver(JSON.stringify({
+      workId: created.id,
+      pending: true,
+      cover: { filename: 'cover.jpg', mime: 'image/jpeg', base64: Buffer.from([1, 2, 3]).toString('base64') },
+    }))
+    expect(pending).toMatchObject({ status: 'denied', reason: 'pending' })
+    expect(http.urls).toEqual([])
+    expect(await readWxCredentials(profile)).toEqual({ appId: APP_ID, appSecret: APP_SECRET })
+  })
+
+  it('writes accepted blocks and the cover, then stores the draft id on the work', async () => {
+    const profile = await tempDir()
+    const http = scriptedHttp((url, method, body) => {
+      if (url.includes('/cgi-bin/token')) return { access_token: TOKEN, expires_in: 7200 }
+      if (url.includes('/cgi-bin/material/add_material') && method === 'FORM') return { media_id: 'COVER1' }
+      if (url.includes('/cgi-bin/draft/add') && method === 'POST') {
+        const parsed = JSON.parse(body ?? '{}') as { articles: Array<{ title: string; digest: string; content: string; thumb_media_id: string }> }
+        expect(parsed.articles[0]).toMatchObject({
+          title: '给家里挑洗碗机',
+          digest: '先量水槽',
+          thumb_media_id: 'COVER1',
+        })
+        expect(parsed.articles[0].content).toContain('嵌入宽度不够')
+        return { media_id: 'DRAFT1' }
+      }
+      throw new Error(`unexpected ${method} ${url}`)
+    })
+    const store = new WorkStore(worksDirectory(profile))
+    const created = await store.create('wx')
+    await saveWork(store.worksDir as string, {
+      ...created,
+      title: '给家里挑洗碗机',
+      blocks: [
+        createBlock('title', 'title', '给家里挑洗碗机'),
+        createBlock('digest', 'digest', '先量水槽'),
+        createBlock('p1', 'paragraph', '嵌入宽度不够。'),
+      ],
+    })
+    const adapter = createWxAdapter({
+      http,
+      vault: vaultFor(profile),
+      works: {
+        read: id => readWork(store.worksDir as string, id),
+        save: work => saveWork(store.worksDir as string, work),
+      },
+    })
+    await writeWxCredentials(profile, { appId: APP_ID, appSecret: APP_SECRET })
+    const outcome = await adapter.deliver(JSON.stringify({
+      workId: created.id,
+      cover: { filename: 'cover.jpg', mime: 'image/jpeg', base64: Buffer.from([0xff, 0xd8, 0xff]).toString('base64') },
+    }))
+    expect(outcome.work?.status).toBe('已交付')
+    expect(outcome.work?.receipt).toEqual({ draftId: 'DRAFT1' })
+    expect(outcome.work?.blocks.map(block => block.revision)).toEqual([1, 1, 1])
+    expect(http.urls.map(url => url.split('?')[0])).toEqual([
+      'https://api.weixin.qq.com/cgi-bin/token',
+      'https://api.weixin.qq.com/cgi-bin/material/add_material',
+      'https://api.weixin.qq.com/cgi-bin/draft/add',
+    ])
+    expect(http.urls.join('\n')).not.toContain('message/mass')
+    expect(http.urls.join('\n')).not.toContain('freepublish')
+    const text = await readFile(join(store.worksDir as string, `${created.id}.json`), 'utf8')
+    expect(text).toContain('DRAFT1')
+    expect(text).not.toContain(APP_SECRET)
+    expect(text).not.toContain(TOKEN)
+    expect(text).not.toContain('access_token')
+    expect(JSON.stringify(outcome)).not.toContain(APP_SECRET)
+    expect(JSON.stringify(outcome)).not.toContain(TOKEN)
+  })
+
+  it('keeps only an article that opens, with source, time, and excerpt, and leaves blocks unchanged', async () => {
+    const opened: string[] = []
+    const adapter = createWxAdapter({
+      now: () => '2026-11-28T00:00:00.000Z',
+      async search() {
+        return [
+          { title: '水槽', url: ARTICLE_URL, snippet: '' },
+          { title: '打不开', url: 'https://mp.weixin.qq.com/s/closedOne', snippet: '' },
+          { title: '不是文章', url: 'https://mp.weixin.qq.com/s/notArticle', snippet: '' },
+          { title: '博客', url: 'https://example.com/post', snippet: '' },
+        ]
+      },
+      async open(url) {
+        opened.push(url)
+        if (url === ARTICLE_URL) return ARTICLE_HTML
+        if (url.endsWith('notArticle')) return '<html><title>广告</title><body>不是正文</body></html>'
+        return undefined
+      },
+    })
+    const found = await adapter.search('水槽')
+    expect(opened).toEqual([ARTICLE_URL, 'https://mp.weixin.qq.com/s/closedOne', 'https://mp.weixin.qq.com/s/notArticle'])
+    expect(found.notes).toHaveLength(1)
+    const note = found.notes?.[0]
+    expect(note).toMatchObject({
+      title: '水槽量完再买',
+      source: ARTICLE_URL,
+      excerpt: '嵌入宽度不够。',
+      publishedAt: '2023-11-14T22:13:20.000Z',
+    })
+    const evidence = evidenceFromArticle(note!, 'evidence1', '2026-11-28T00:00:00.000Z')
+    expect(evidence).toEqual({
+      id: 'evidence1',
+      source: ARTICLE_URL,
+      capturedAt: '2023-11-14T22:13:20.000Z',
+      excerpt: '嵌入宽度不够。',
+    })
+    const profile = await tempDir()
+    const store = new WorkStore(worksDirectory(profile))
+    const created = await store.create('wx')
+    await saveWork(store.worksDir as string, {
+      ...created,
+      blocks: [createBlock('p1', 'paragraph', '原文')],
+    })
+    const kept = await store.addEvidence(created.id, evidence)
+    expect(kept.status).toBe('创作中')
+    expect(kept.blocks).toEqual([{ id: 'p1', kind: 'paragraph', revision: 1, text: '原文' }])
+    expect(JSON.stringify(kept)).not.toContain(APP_SECRET)
+    const empty = await adapter.search('   ')
+    expect(empty).toEqual({ status: 'ok', notes: [] })
+    expect(hitsFromHtml(`<a href="https://example.com/no">跳过</a><a href="//duckduckgo.com/l/?uddg=${encodeURIComponent(ARTICLE_URL)}">文章</a>`).map(hit => hit.url)).toEqual([ARTICLE_URL])
+    expect(articleFromHtml(ARTICLE_URL, '<html></html>', '2026-11-28T00:00:00.000Z')).toBeUndefined()
+  })
+
+  it('does not call a mass-send or publish API', async () => {
+    const files = ['src/host/wx.ts', 'src/host/secrets.ts', 'src/host/remote.ts', 'src/host/adapters.ts']
+    const wxDir = 'src/channels/wx'
+    for (const name of await readdir(wxDir)) {
+      if (name.endsWith('.ts')) files.push(join(wxDir, name))
+    }
+    const source = (await Promise.all(files.map(file => readFile(file, 'utf8')))).join('\n')
+    expect(source).not.toContain('message/mass')
+    expect(source).not.toContain('freepublish')
+    expect(source).not.toContain('sendall')
+  })
+
+  it('shows unconfigured when the secret file cannot be read', async () => {
+    const profile = await tempDir()
+    const http = scriptedHttp(() => {
+      throw new Error('no request')
+    })
+    await writeFile(secretFile(profile), '{', { mode: 0o600 }).catch(async () => {
+      const { mkdir } = await import('node:fs/promises')
+      await mkdir(join(profile, 'matrix-studio'), { recursive: true })
+      await writeFile(secretFile(profile), '{', { mode: 0o600 })
+    })
+    const adapter = createWxAdapter({ http, vault: vaultFor(profile) })
+    expect(await adapter.loginStatus()).toMatchObject({ status: 'unconfigured', loggedIn: false, reason: 'unconfigured' })
+    expect(http.urls).toEqual([])
+  })
+})

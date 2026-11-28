@@ -1,7 +1,7 @@
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import { apply, inject } from '../src/host/index.ts'
 import { readWork, saveWork } from '../src/host/store.ts'
@@ -16,6 +16,7 @@ const previous = {
 afterEach(() => {
   restore('DSH_HOME', previous.home)
   restore('DSH_PROFILE', previous.profile)
+  vi.unstubAllGlobals()
 })
 
 function restore(key: 'DSH_HOME' | 'DSH_PROFILE', value: string | undefined): void {
@@ -28,10 +29,20 @@ describe('host plugin', () => {
     delete process.env.DSH_HOME
     delete process.env.DSH_PROFILE
     expect(inject).toEqual([])
+    const urls: string[] = []
+    vi.stubGlobal('fetch', (input: string | URL) => {
+      urls.push(String(input))
+      return Promise.resolve(new Response('<html></html>', { status: 200 }))
+    })
     const remote = apply(new Context())
     expect(remote.profileDir).toBeUndefined()
     expect(await remote.listWorks()).toEqual({ works: [], errors: [] })
-    expect(await remote.callAdapter('xhs', 'search', '水槽')).toMatchObject({ status: 'unavailable' })
+    expect(await remote.callAdapter('xhs', 'search', '水槽')).toMatchObject({ failure: 'not-installed' })
+    expect(await remote.callAdapter('wx', 'loginStatus')).toMatchObject({ status: 'unconfigured', loggedIn: false })
+    const found = await remote.callAdapter('wx', 'search', '水槽')
+    expect(found).toMatchObject({ status: 'ok', notes: [] })
+    expect(urls.some(url => url.includes('api.weixin.qq.com'))).toBe(false)
+    expect(urls.join('\n')).not.toContain('mass')
   })
 
   it('reloads saved works from the profile after a new host instance', async () => {

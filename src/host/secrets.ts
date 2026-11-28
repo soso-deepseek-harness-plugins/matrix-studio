@@ -1,9 +1,10 @@
 /**
  * Secret file sits beside the work directory and is owner-read/write only.
- * This change writes a version envelope, never an AppSecret, token, cookie, or QR payload.
+ * WeChat credentials are written here. A work file never receives them.
  */
-import { chmod, mkdir, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, readFile, writeFile } from 'node:fs/promises'
 import { dirname, sep } from 'node:path'
+import type { WxCredentials } from '../channels/wx/credentials.js'
 import { secretFile, worksDirectory } from './profile.js'
 
 /** Owner read and write. Group and others get nothing. */
@@ -37,4 +38,43 @@ export async function ensureSecretStore(profileDir: string): Promise<SecretStore
   }
   await chmod(requirement.path, SECRET_FILE_MODE)
   return requirement
+}
+
+/** Undefined when the file is missing, unreadable, or has no WeChat pair. A bad file is not probed. */
+export async function readWxCredentials(profileDir: string): Promise<WxCredentials | undefined> {
+  const envelope = await readSecretEnvelope(profileDir)
+  if (envelope === undefined) return undefined
+  const wx = envelope.wx
+  if (wx === null || typeof wx !== 'object' || Array.isArray(wx)) return undefined
+  const record = wx as { appId?: unknown; appSecret?: unknown }
+  if (typeof record.appId !== 'string' || typeof record.appSecret !== 'string') return undefined
+  const appId = record.appId.trim()
+  const appSecret = record.appSecret.trim()
+  if (appId.length === 0 || appSecret.length === 0) return undefined
+  return { appId, appSecret }
+}
+
+/** Merge the WeChat pair into the existing envelope and tighten the file mode. */
+export async function writeWxCredentials(profileDir: string, credentials: WxCredentials): Promise<void> {
+  const requirement = await ensureSecretStore(profileDir)
+  const current = await readSecretEnvelope(profileDir) ?? { version: 1 }
+  const next = {
+    ...current,
+    version: 1,
+    wx: { appId: credentials.appId, appSecret: credentials.appSecret },
+  }
+  await writeFile(requirement.path, `${JSON.stringify(next)}\n`, { mode: SECRET_FILE_MODE })
+  await chmod(requirement.path, SECRET_FILE_MODE)
+}
+
+async function readSecretEnvelope(profileDir: string): Promise<Record<string, unknown> | undefined> {
+  try {
+    const text = await readFile(secretFile(profileDir), 'utf8')
+    const parsed = JSON.parse(text) as unknown
+    if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) return undefined
+    if ((parsed as { version?: unknown }).version !== 1) return undefined
+    return parsed as Record<string, unknown>
+  } catch {
+    return undefined
+  }
 }

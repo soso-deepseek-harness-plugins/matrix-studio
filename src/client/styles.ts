@@ -890,6 +890,84 @@ export const studioCss = `
   from { background-position: 100% 0; }
   to { background-position: -100% 0; }
 }
+.matrix-studio-qr {
+  width: 11.5rem;
+  height: 11.5rem;
+  object-fit: contain;
+  border-radius: var(--dsw-radius-sm, 8px);
+  background: #fff;
+}
+.matrix-studio-notes {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+.matrix-studio-note-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.55rem;
+  padding: 0.85rem 0.9rem;
+  border-radius: var(--dsw-radius-md, 12px);
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  background: var(--dsw-alias-bg-base);
+}
+.matrix-studio-note-card p,
+.matrix-studio-preview p {
+  margin: 0;
+}
+.matrix-studio-counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem 0.8rem;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+}
+.matrix-studio-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  padding: 0.75rem 0.8rem;
+  border-radius: var(--dsw-radius-md, 12px);
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  background: color-mix(in srgb, var(--dsw-alias-label-primary) 3%, var(--dsw-alias-bg-base));
+}
+.matrix-studio button:disabled {
+  opacity: 0.45;
+}
+.matrix-studio-fields {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.7rem;
+  max-width: 28rem;
+}
+.matrix-studio-fields label,
+.matrix-studio-cover-picker {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.3rem;
+  font-weight: 600;
+}
+.matrix-studio-fields input,
+.matrix-studio-cover-picker input {
+  width: min(100%, 24rem);
+  padding: 0.45rem 0.7rem;
+  border-radius: var(--dsw-radius-sm, 8px);
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  background: var(--dsw-alias-bg-base);
+  color: inherit;
+  font: inherit;
+}
+.matrix-studio [data-draft="ready"],
+.matrix-studio [data-draft="closed"] {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.55rem;
+  margin-top: 0.85rem;
+}
 @media (prefers-reduced-motion: reduce) {
   .matrix-studio,
   .matrix-studio * {

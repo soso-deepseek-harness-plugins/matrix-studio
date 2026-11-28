@@ -4,39 +4,40 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { xhsAdapter } from '../src/channels/xhs/adapter.ts'
 import { wxAdapter } from '../src/channels/wx/adapter.ts'
 import { dispatchAdapter } from '../src/host/adapters.ts'
-import type { AdapterMethod, ChannelAdapter } from '../src/shared/adapter.ts'
+import type { AdapterMethod } from '../src/shared/adapter.ts'
 
-const methods: AdapterMethod[] = ['installStatus', 'loginStatus', 'search', 'read', 'deliver']
-
-async function callAll(adapter: ChannelAdapter): Promise<void> {
-  expect(await adapter.installStatus()).toEqual({ status: 'unavailable', reason: 'adapter-unavailable' })
-  expect(await adapter.loginStatus()).toEqual({ status: 'unavailable', reason: 'adapter-unavailable' })
-  expect(await adapter.search('水槽')).toEqual({ status: 'unavailable', reason: 'adapter-unavailable' })
-  expect(await adapter.read('note-1')).toEqual({ status: 'unavailable', reason: 'adapter-unavailable' })
-  expect(await adapter.deliver('work1')).toEqual({ status: 'unavailable', reason: 'adapter-unavailable' })
-}
+const methods: AdapterMethod[] = ['installStatus', 'loginStatus', 'search', 'read', 'deliver', 'install', 'startLogin', 'logout']
 
 describe('channel adapters', () => {
   afterEach(() => {
     vi.unstubAllGlobals()
   })
 
-  it('returns unavailable for Xiaohongshu and WeChat without an external request', async () => {
-    const fetchSpy = vi.fn(() => {
-      throw new Error('external request')
+  it('does not call WeChat or spawn a process when WeChat has nothing to send', async () => {
+    const urls: string[] = []
+    vi.stubGlobal('fetch', (input: string | URL) => {
+      urls.push(String(input))
+      return Promise.resolve(new Response('<html></html>', { status: 200 }))
     })
-    vi.stubGlobal('fetch', fetchSpy)
-    await callAll(xhsAdapter)
-    await callAll(wxAdapter)
-    for (const method of methods) {
-      expect(await dispatchAdapter('xhs', method, 'q')).toMatchObject({ status: 'unavailable' })
-      expect(await dispatchAdapter('wx', method, 'q')).toMatchObject({ status: 'unavailable' })
-    }
-    expect(fetchSpy).not.toHaveBeenCalled()
-    for (const file of ['src/channels/xhs/adapter.ts', 'src/channels/wx/adapter.ts', 'src/host/adapters.ts']) {
+    expect(await wxAdapter.loginStatus()).toMatchObject({ status: 'unconfigured', loggedIn: false })
+    expect(await wxAdapter.search('')).toEqual({ status: 'ok', notes: [] })
+    expect(await wxAdapter.deliver('')).toMatchObject({ status: 'failed' })
+    expect(urls).toEqual([])
+    const found = await wxAdapter.search('水槽')
+    expect(found).toMatchObject({ status: 'ok', notes: [] })
+    expect(urls.some(url => url.includes('api.weixin.qq.com'))).toBe(false)
+    expect(urls.join('\n')).not.toContain('mass')
+    expect(await xhsAdapter.search('水槽')).toMatchObject({ failure: 'not-installed' })
+    expect(await xhsAdapter.installStatus()).toMatchObject({ installed: false, failure: 'not-installed' })
+    expect(await dispatchAdapter('wx', 'loginStatus')).toMatchObject({ status: 'unconfigured' })
+    expect(await dispatchAdapter('missing', 'search')).toMatchObject({ status: 'unavailable' })
+    for (const file of ['src/channels/wx/adapter.ts', 'src/host/adapters.ts', 'src/channels/xhs/adapter.ts', 'src/channels/xhs/cli.ts']) {
       const source = readFileSync(join(process.cwd(), file), 'utf8')
-      expect(source).not.toMatch(/node:(?:http|https|net|child_process)/)
+      expect(source).not.toMatch(/node:(?:http|https|net)/)
       expect(source).not.toContain('fetch(')
     }
+    const wxSource = readFileSync(join(process.cwd(), 'src/channels/wx/adapter.ts'), 'utf8')
+    expect(wxSource).not.toContain('child_process')
+    expect(methods).toContain('search')
   })
 })

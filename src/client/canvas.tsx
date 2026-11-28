@@ -2,7 +2,7 @@
  * Creation canvas. The note is a pure rendering of the work's blocks.
  * A patch stays beside its block until the user accepts or rejects it.
  */
-import { useState, type FormEvent, type ReactNode } from 'react'
+import { useState, type ChangeEvent, type FormEvent, type ReactNode } from 'react'
 import {
   selectionFor,
   visiblePatches,
@@ -23,6 +23,28 @@ interface Line {
   selection?: Selection
 }
 
+export interface PublishControls {
+  account?: string
+  notice?: string
+  blocked?: 'logged-out' | 'captcha' | 'not-installed'
+  onFill: () => void
+  onSubmit: () => void
+  onOpenConfig: () => void
+}
+
+export interface CoverUpload {
+  filename: string
+  mime: string
+  base64: string
+}
+
+export interface WxDraftControls {
+  available: boolean
+  notice?: string
+  onOpenConfig: () => void
+  onWrite: (cover: CoverUpload) => void
+}
+
 export function CreationCanvas({
   t,
   work,
@@ -30,6 +52,8 @@ export function CreationCanvas({
   actions,
   completeTurn,
   onAccept,
+  publish,
+  wxDraft,
 }: {
   t: Translate
   work: Work
@@ -37,6 +61,8 @@ export function CreationCanvas({
   actions: ReactNode
   completeTurn: (workId: string, text: string, selection: Selection | undefined) => Promise<TurnResult>
   onAccept: (patch: Patch) => Promise<AcceptOutcome>
+  publish?: PublishControls
+  wxDraft?: WxDraftControls
 }): ReactNode {
   const [boundId, setBoundId] = useState(work.id)
   const [selectedId, setSelectedId] = useState<string | undefined>(undefined)
@@ -130,6 +156,12 @@ export function CreationCanvas({
             </ul>
           ) : <p className="matrix-studio-hint">{t('noEvidence')}</p>}
         </div>
+        {publish !== undefined ? (
+          <PublishBar t={t} work={work} title={title} locked={pending.length > 0} publish={publish} />
+        ) : null}
+        {wxDraft !== undefined ? (
+          <WxDraftBar t={t} work={work} locked={pending.length > 0} draft={wxDraft} />
+        ) : null}
       </article>
       <form className="matrix-studio-talk" aria-label={t('talk')} onSubmit={event => { void send(event) }}>
         <p className="matrix-studio-hint" data-bound-session={work.sessionId ?? ''}>
@@ -171,6 +203,151 @@ export function CreationCanvas({
         </div>
         {notice !== undefined ? <p role="alert" className="matrix-studio-alert"><span>{notice}</span></p> : null}
       </form>
+    </div>
+  )
+}
+
+function WxDraftBar({
+  t, work, locked, draft,
+}: {
+  t: Translate
+  work: Work
+  locked: boolean
+  draft: WxDraftControls
+}): ReactNode {
+  const [cover, setCover] = useState<CoverUpload | undefined>(undefined)
+  const [askCover, setAskCover] = useState(false)
+  if (!draft.available) {
+    return (
+      <div data-draft="closed">
+        <p className="matrix-studio-hint">{t('draftUnavailable')}</p>
+        <button type="button" data-action="open-config" onClick={draft.onOpenConfig}>{t('openConfig')}</button>
+      </div>
+    )
+  }
+  if (work.status === '已交付') {
+    return <p data-draft="done">{t('draftSaved', { id: work.receipt?.draftId ?? '' })}</p>
+  }
+  async function chooseCover(event: ChangeEvent<HTMLInputElement>): Promise<void> {
+    const file = event.target.files?.[0]
+    if (file === undefined || (file.type !== 'image/jpeg' && file.type !== 'image/png')) {
+      setCover(undefined)
+      setAskCover(true)
+      return
+    }
+    const bytes = new Uint8Array(await file.arrayBuffer())
+    if (bytes.length === 0 || bytes.length > 2_000_000) {
+      setCover(undefined)
+      setAskCover(true)
+      return
+    }
+    let binary = ''
+    for (const byte of bytes) binary += String.fromCharCode(byte)
+    setCover({ filename: file.name, mime: file.type, base64: btoa(binary) })
+    setAskCover(false)
+  }
+  return (
+    <div data-draft="ready">
+      <label className="matrix-studio-cover-picker">
+        <span>{t('uploadCover')}</span>
+        <input
+          type="file"
+          accept="image/jpeg,image/png"
+          data-action="upload-cover"
+          onChange={event => { void chooseCover(event) }}
+        />
+      </label>
+      {cover !== undefined ? <p className="matrix-studio-hint" data-cover="chosen">{t('coverChosen')}</p> : null}
+      <button
+        type="button"
+        className="matrix-studio-primary"
+        data-action="write-draft"
+        disabled={locked}
+        onClick={() => {
+          if (locked) return
+          if (cover === undefined) {
+            setAskCover(true)
+            return
+          }
+          setAskCover(false)
+          draft.onWrite(cover)
+        }}
+      >
+        {t('writeDraft')}
+      </button>
+      {locked ? <p className="matrix-studio-hint">{t('deliverNeedsClean')}</p> : null}
+      {askCover ? <p className="matrix-studio-hint" data-draft="needs-cover">{t('needCover')}</p> : null}
+      {draft.notice !== undefined ? <p role="alert" className="matrix-studio-alert"><span>{draft.notice}</span></p> : null}
+    </div>
+  )
+}
+
+function bodyText(work: Work): string {
+  return work.blocks
+    .filter(block => block.kind === 'paragraph')
+    .map(block => block.text.trim())
+    .filter(text => text.length > 0)
+    .join('\n\n')
+}
+
+function PublishBar({
+  t, work, title, locked, publish,
+}: {
+  t: Translate
+  work: Work
+  title: string
+  locked: boolean
+  publish: PublishControls
+}): ReactNode {
+  if (publish.blocked !== undefined) {
+    const message = publish.blocked === 'captcha' ? t('failureCaptcha') : t('failureLoggedOut')
+    return (
+      <div data-publish="blocked" data-failure={publish.blocked}>
+        <p role="alert" className="matrix-studio-alert"><span>{message}</span></p>
+        <button type="button" data-action="open-config" onClick={publish.onOpenConfig}>{t('openConfig')}</button>
+      </div>
+    )
+  }
+  if (work.status === '待复核') {
+    return <p data-publish="review">{t('reviewStopped')}</p>
+  }
+  if (work.status === '已交付') return null
+  if (work.status === '待确认') {
+    return (
+      <div data-publish="ready">
+        <p className="matrix-studio-hint">{t('publishReady')}</p>
+        <div className="matrix-studio-preview">
+          <p><span>{t('publishAccount')}</span> <strong data-publish-account="">{publish.account ?? ''}</strong></p>
+          <p><strong data-publish-title="">{title}</strong></p>
+          <p data-publish-body="">{bodyText(work)}</p>
+        </div>
+        <button
+          type="button"
+          className="matrix-studio-primary"
+          data-action="confirm-submit"
+          disabled={locked}
+          onClick={publish.onSubmit}
+        >
+          {t('confirmSubmit')}
+        </button>
+        {locked ? <p className="matrix-studio-hint">{t('deliverNeedsClean')}</p> : null}
+        {publish.notice !== undefined ? <p role="alert" className="matrix-studio-alert"><span>{publish.notice}</span></p> : null}
+      </div>
+    )
+  }
+  return (
+    <div data-publish="fill">
+      <button
+        type="button"
+        className="matrix-studio-primary"
+        data-action="deliver"
+        disabled={locked}
+        onClick={publish.onFill}
+      >
+        {t('deliver')}
+      </button>
+      {locked ? <p className="matrix-studio-hint">{t('deliverNeedsClean')}</p> : null}
+      {publish.notice !== undefined ? <p role="alert" className="matrix-studio-alert"><span>{publish.notice}</span></p> : null}
     </div>
   )
 }
