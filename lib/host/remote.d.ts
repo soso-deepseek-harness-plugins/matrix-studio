@@ -14,6 +14,8 @@ export declare class StudioRemote extends TypertRemoteService {
     listWorks(): Promise<WorkList>;
     createWork(channel: string): Promise<Work>;
     addEvidence(workId: string, evidence: Evidence): Promise<Work>;
+    renameWork(workId: string, title: string): Promise<Work>;
+    deleteWork(workId: string): Promise<string>;
     callAdapter(channel: string, method: string, input: string): Promise<AdapterOutcome>;
 }
 //# sourceMappingURL=remote.d.ts.map

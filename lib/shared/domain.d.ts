@@ -1,5 +1,5 @@
-/** Registered domains. Only media can create works in this change. */
-export type DomainId = 'media' | 'commerce' | 'office';
+/** Registered domains. Only media can create works. The others stay closed. */
+export type DomainId = 'media' | 'commerce' | 'office' | 'stock';
 export type ChannelId = 'xhs' | 'wx';
 export type PageId = 'config' | 'discover' | 'create';
 export declare const PAGES: readonly PageId[];
@@ -11,8 +11,8 @@ export interface Domain {
     channels: readonly ChannelId[];
 }
 /**
- * Commerce and office station names are the ones registered when the studio
- * shell was planned. They are labels only: those domains have no channels.
+ * Commerce and office still carry the station names registered with the shell.
+ * Closed domains do not show those names, and none of them can create a work.
  */
 export declare const domains: readonly Domain[];
 export declare function domainById(id: DomainId): Domain;

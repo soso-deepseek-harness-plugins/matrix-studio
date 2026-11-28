@@ -21,6 +21,8 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
     'studio/listWorks'(signal?: AbortSignal): Promise<RemoteResult<WorkList>>
     'studio/createWork'(channel: string, signal?: AbortSignal): Promise<RemoteResult<Work>>
     'studio/addEvidence'(workId: string, evidence: Evidence, signal?: AbortSignal): Promise<RemoteResult<Work>>
+    'studio/renameWork'(workId: string, title: string, signal?: AbortSignal): Promise<RemoteResult<Work>>
+    'studio/deleteWork'(workId: string, signal?: AbortSignal): Promise<RemoteResult<string>>
     'studio/callAdapter'(
       channel: string,
       method: string,
@@ -88,6 +90,29 @@ export const studioRemote: TypertRemoteContribution = {
     ],
     cancellation: { parameter: 'signal' },
     result: identity('matrix-studio#Work'),
+  }, {
+    id: 'matrix-studio#studio/renameWork',
+    service: 'studio',
+    namespace: 'studio',
+    method: 'renameWork',
+    invocation: { kind: 'direct' },
+    parameters: [
+      { name: 'workId', wire: 'workId', source: 'json', codec: stringCodec },
+      { name: 'title', wire: 'title', source: 'json', codec: stringCodec },
+    ],
+    cancellation: { parameter: 'signal' },
+    result: identity('matrix-studio#Work'),
+  }, {
+    id: 'matrix-studio#studio/deleteWork',
+    service: 'studio',
+    namespace: 'studio',
+    method: 'deleteWork',
+    invocation: { kind: 'direct' },
+    parameters: [
+      { name: 'workId', wire: 'workId', source: 'json', codec: stringCodec },
+    ],
+    cancellation: { parameter: 'signal' },
+    result: stringCodec,
   }, {
     id: 'matrix-studio#studio/callAdapter',
     service: 'studio',

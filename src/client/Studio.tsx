@@ -5,8 +5,10 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import type { AdapterOutcome } from '../shared/adapter.js'
 import { domains, type ChannelId, type DomainId, type PageId } from '../shared/domain.js'
-import { createWorkId, type Evidence, type Work, type WorkStatus } from '../shared/work.js'
+import { createWorkId, WORK_TITLE_MAX, type Evidence, type Work, type WorkStatus } from '../shared/work.js'
 import type { StudioApi } from './api.js'
+import { Glyph, type GlyphName } from './glyphs.js'
+import { StudioIcon } from './Icon.js'
 import { layoutForWidth, type StudioLayout } from './layout.js'
 import type { StudioKey } from './locales.js'
 import { ensureStyles } from './styles.js'
@@ -17,6 +19,7 @@ const DOMAIN_LABEL: Record<DomainId, StudioKey> = {
   media: 'domainMedia',
   commerce: 'domainCommerce',
   office: 'domainOffice',
+  stock: 'domainStock',
 }
 
 const CHANNEL_LABEL: Record<ChannelId, StudioKey> = {
@@ -28,6 +31,24 @@ const PAGE_LABEL: Record<PageId, StudioKey> = {
   config: 'pageConfig',
   discover: 'pageDiscover',
   create: 'pageCreate',
+}
+
+const DOMAIN_GLYPH: Record<DomainId, GlyphName> = {
+  media: 'media',
+  commerce: 'commerce',
+  office: 'office',
+  stock: 'stock',
+}
+
+const CHANNEL_GLYPH: Record<ChannelId, GlyphName> = {
+  xhs: 'xhs',
+  wx: 'wx',
+}
+
+const PAGE_GLYPH: Record<PageId, GlyphName> = {
+  config: 'config',
+  discover: 'discover',
+  create: 'create',
 }
 
 const STATUS_LABEL: Record<WorkStatus, StudioKey> = {
@@ -49,10 +70,12 @@ export interface StudioProps {
 type StudioInjected = { t: Translate } & StudioApi
 
 /** Centre page. The slot passes locale `t` and the remote methods; a session id is not required. */
-export function StudioMain({ t, listWorks, createWork, addEvidence, callAdapter }: StudioInjected): ReactNode {
+export function StudioMain({
+  t, listWorks, createWork, addEvidence, renameWork, deleteWork, callAdapter,
+}: StudioInjected): ReactNode {
   const api = useMemo<StudioApi>(
-    () => ({ listWorks, createWork, addEvidence, callAdapter }),
-    [listWorks, createWork, addEvidence, callAdapter],
+    () => ({ listWorks, createWork, addEvidence, renameWork, deleteWork, callAdapter }),
+    [listWorks, createWork, addEvidence, renameWork, deleteWork, callAdapter],
   )
   return <Studio t={t} api={api} host="main" />
 }
@@ -70,6 +93,10 @@ export function Studio({ t, api, host, width }: StudioProps): ReactNode {
   const [loading, setLoading] = useState(true)
   const [selectedId, setSelectedId] = useState<string | undefined>(undefined)
   const [notice, setNotice] = useState<string | undefined>(undefined)
+  const [editingId, setEditingId] = useState<string | undefined>(undefined)
+  const [draftTitle, setDraftTitle] = useState('')
+  const [confirmId, setConfirmId] = useState<string | undefined>(undefined)
+  const busy = useRef(false)
   const domain = domains.find(item => item.id === domainId)
   const visible = works.filter(work => work.channel === channel)
   const selected = visible.find(work => work.id === selectedId)
@@ -99,6 +126,8 @@ export function Studio({ t, api, host, width }: StudioProps): ReactNode {
       const work = await api.createWork(channel)
       setWorks(current => [...current, work])
       setSelectedId(work.id)
+      setEditingId(undefined)
+      setConfirmId(undefined)
     } catch {
       setNotice(t('createFailed'))
     }
@@ -113,10 +142,95 @@ export function Studio({ t, api, host, width }: StudioProps): ReactNode {
 
   function chooseChannel(next: ChannelId): void {
     setChannel(next)
+    setEditingId(undefined)
+    setConfirmId(undefined)
     setSelectedId(current => {
       const work = works.find(item => item.id === current)
       return work?.channel === next ? current : undefined
     })
+  }
+
+  function chooseDomain(next: DomainId): void {
+    setDomainId(next)
+    setEditingId(undefined)
+    setConfirmId(undefined)
+  }
+
+  function selectWork(id: string): void {
+    if (editingId !== undefined && editingId !== id) setEditingId(undefined)
+    if (confirmId !== undefined && confirmId !== id) setConfirmId(undefined)
+    setSelectedId(id)
+  }
+
+  function beginEdit(work: Work): void {
+    setNotice(undefined)
+    setConfirmId(undefined)
+    setSelectedId(work.id)
+    if (editingId === work.id) return
+    setDraftTitle(work.title)
+    setEditingId(work.id)
+  }
+
+  function cancelEdit(): void {
+    setEditingId(undefined)
+    setDraftTitle('')
+  }
+
+  async function saveTitle(): Promise<void> {
+    if (editingId === undefined || busy.current) return
+    busy.current = true
+    setNotice(undefined)
+    try {
+      const work = await api.renameWork(editingId, draftTitle)
+      setWorks(current => current.map(item => item.id === work.id ? work : item))
+      setEditingId(undefined)
+      setDraftTitle('')
+    } catch {
+      setNotice(t('renameFailed'))
+    } finally {
+      busy.current = false
+    }
+  }
+
+  function askDelete(work: Work): void {
+    setNotice(undefined)
+    setEditingId(undefined)
+    setSelectedId(work.id)
+    setConfirmId(work.id)
+  }
+
+  function cancelDelete(): void {
+    setConfirmId(undefined)
+  }
+
+  async function confirmDelete(id: string): Promise<void> {
+    if (busy.current) return
+    busy.current = true
+    setNotice(undefined)
+    try {
+      await api.deleteWork(id)
+      setWorks(current => current.filter(item => item.id !== id))
+      setSelectedId(current => current === id ? undefined : current)
+      setConfirmId(undefined)
+      setEditingId(current => current === id ? undefined : current)
+    } catch {
+      setNotice(t('deleteFailed'))
+    } finally {
+      busy.current = false
+    }
+  }
+
+  const workControls: WorkControls = {
+    editingId,
+    draftTitle,
+    confirmId,
+    onDraftTitle: setDraftTitle,
+    onEdit: beginEdit,
+    onSaveTitle: () => { void saveTitle() },
+    onCancelEdit: cancelEdit,
+    onAskDelete: askDelete,
+    onConfirmDelete: id => { void confirmDelete(id) },
+    onCancelDelete: cancelDelete,
   }
 
   const rootClass = host === 'main' ? 'matrix-studio matrix-studio-main' : 'matrix-studio'
@@ -129,19 +243,26 @@ export function Studio({ t, api, host, width }: StudioProps): ReactNode {
       data-domain={activeDomain.id}
       data-session="none"
     >
-      <div className="matrix-studio-bar" role="tablist" aria-label={t('panel')}>
-        <span className="matrix-studio-brand">{t('panel')}</span>
-        {domains.map(item => (
-          <button
-            key={item.id}
-            type="button"
-            role="tab"
-            aria-selected={item.id === activeDomain.id}
-            onClick={() => { setDomainId(item.id) }}
-          >
-            {t(DOMAIN_LABEL[item.id])}
-          </button>
-        ))}
+      <div className="matrix-studio-bar">
+        <span className="matrix-studio-brand">
+          <span className="matrix-studio-logo" aria-hidden="true"><StudioIcon size={15} /></span>
+          {t('panel')}
+        </span>
+        <div className="matrix-studio-domains" role="tablist" aria-label={t('panel')}>
+          {domains.map(item => (
+            <button
+              key={item.id}
+              type="button"
+              role="tab"
+              data-enabled={item.enabled ? 'true' : 'false'}
+              aria-selected={item.id === activeDomain.id}
+              onClick={() => { chooseDomain(item.id) }}
+            >
+              <Glyph name={DOMAIN_GLYPH[item.id]} />
+              {t(DOMAIN_LABEL[item.id])}
+            </button>
+          ))}
+        </div>
       </div>
       {activeDomain.enabled ? (
         <EnabledDomain
@@ -157,20 +278,36 @@ export function Studio({ t, api, host, width }: StudioProps): ReactNode {
           notice={notice}
           onChannel={chooseChannel}
           onPage={setPage}
-          onSelect={setSelectedId}
+          onSelect={selectWork}
           onCreate={() => { void create() }}
           onKeep={keepEvidence}
+          controls={workControls}
         />
       ) : (
-        <section>
-          <p>{t('disabledDomain')}</p>
-          <ol className="matrix-studio-stages" aria-label={t('stages')}>
-            {activeDomain.stages.map(stage => <li key={stage}>{t(stage as StudioKey)}</li>)}
-          </ol>
+        <section className="matrix-studio-soon" data-domain-state="soon">
+          <div className="matrix-studio-soon-hero">
+            <span className="matrix-studio-soon-mark" aria-hidden="true">
+              <Glyph name={DOMAIN_GLYPH[activeDomain.id]} size={22} />
+            </span>
+            <p className="matrix-studio-soon-title">{t('comingSoon')}</p>
+          </div>
         </section>
       )}
     </div>
   )
+}
+
+interface WorkControls {
+  editingId: string | undefined
+  draftTitle: string
+  confirmId: string | undefined
+  onDraftTitle: (value: string) => void
+  onEdit: (work: Work) => void
+  onSaveTitle: () => void
+  onCancelEdit: () => void
+  onAskDelete: (work: Work) => void
+  onConfirmDelete: (id: string) => void
+  onCancelDelete: () => void
 }
 
 interface EnabledProps {
@@ -189,95 +326,206 @@ interface EnabledProps {
   onSelect: (id: string) => void
   onCreate: () => void
   onKeep: (evidence: Evidence) => Promise<void>
+  controls: WorkControls
 }
 
 function EnabledDomain(props: EnabledProps): ReactNode {
   const { t, channel, page, visible, selected, loading, errors, notice } = props
   return (
-    <>
-      <div className="matrix-studio-sub" role="tablist" aria-label={t('domainMedia')}>
-        {(['xhs', 'wx'] as const).map(item => (
-          <button
-            key={item}
-            type="button"
-            role="tab"
-            aria-selected={item === channel}
-            onClick={() => { props.onChannel(item) }}
-          >
-            {t(CHANNEL_LABEL[item])}
-          </button>
-        ))}
-      </div>
-      <div className="matrix-studio-split">
-        <div className="matrix-studio-list" role="list" aria-label={t('works')}>
-          {loading ? <p className="matrix-studio-muted">{t('loading')}</p> : null}
-          {!loading && visible.length === 0 ? (
-            <p className="matrix-studio-muted" data-empty="works">{t('emptyWorks')}</p>
-          ) : null}
-          {visible.map(work => (
+    <div className="matrix-studio-split">
+      <div className="matrix-studio-list">
+        <div className="matrix-studio-sub" role="tablist" aria-label={t('channels')}>
+          {(['xhs', 'wx'] as const).map(item => (
             <button
-              key={work.id}
+              key={item}
               type="button"
-              role="listitem"
-              className="matrix-studio-work"
-              data-work-id={work.id}
-              aria-current={work.id === props.selectedId ? 'true' : undefined}
-              onClick={() => { props.onSelect(work.id) }}
+              role="tab"
+              data-channel={item}
+              aria-selected={item === channel}
+              onClick={() => { props.onChannel(item) }}
             >
-              <span>{work.title.length > 0 ? work.title : t('untitled')}</span>
-              <small>{t(STATUS_LABEL[work.status])} · {t(CHANNEL_LABEL[work.channel])}</small>
+              <Glyph name={CHANNEL_GLYPH[item]} />
+              {t(CHANNEL_LABEL[item])}
             </button>
           ))}
+        </div>
+        <div className="matrix-studio-list-head">
+          <span>{t('works')}</span>
+          {loading ? null : <span className="matrix-studio-count">{visible.length}</span>}
+        </div>
+        <div className="matrix-studio-list-body">
+          {loading ? <p className="matrix-studio-muted">{t('loading')}</p> : null}
+          {loading ? (
+            <div className="matrix-studio-skeletons" aria-hidden="true">
+              <span /><span /><span />
+            </div>
+          ) : null}
           {errors.map(error => (
-            <p key={error.id} role="alert">{t('corruptWork', { id: error.id })}</p>
+            <Alert key={error.id}>{t('corruptWork', { id: error.id })}</Alert>
           ))}
-          {notice !== undefined ? <p role="alert">{notice}</p> : null}
-          {loading ? null : <button type="button" onClick={props.onCreate}>{t('newWork')}</button>}
+          {notice !== undefined ? <Alert>{notice}</Alert> : null}
+          {!loading && visible.length === 0 ? (
+            <div className="matrix-studio-empty">
+              <span className="matrix-studio-empty-mark" aria-hidden="true"><Glyph name="file" size={20} /></span>
+              <p className="matrix-studio-muted" data-empty="works">{t('emptyWorks')}</p>
+              <p className="matrix-studio-hint">{t('emptyWorksHint')}</p>
+            </div>
+          ) : null}
+          {visible.length > 0 ? (
+            <div role="list" aria-label={t('works')}>
+              {visible.map(work => (
+                <WorkRow
+                  key={work.id}
+                  t={t}
+                  work={work}
+                  selected={work.id === props.selectedId}
+                  controls={props.controls}
+                  onSelect={() => { props.onSelect(work.id) }}
+                />
+              ))}
+            </div>
+          ) : null}
         </div>
-        <div className="matrix-studio-desk">
-          <div className="matrix-studio-pages" role="tablist" aria-label={t('pages')}>
-            {(['config', 'discover', 'create'] as const).map(item => (
-              <button
-                key={item}
-                type="button"
-                role="tab"
-                data-page-tab={item}
-                aria-selected={item === page}
-                onClick={() => { props.onPage(item) }}
-              >
-                {t(PAGE_LABEL[item])}
-              </button>
-            ))}
-          </div>
-          <PageBody
-            t={t}
-            api={props.api}
-            channel={channel}
-            page={page}
-            selected={selected}
-            onKeep={props.onKeep}
-          />
-        </div>
+        {loading ? null : (
+          <button type="button" className="matrix-studio-primary matrix-studio-new" onClick={props.onCreate}>
+            <Glyph name="plus" />
+            {t('newWork')}
+          </button>
+        )}
       </div>
-    </>
+      <div className="matrix-studio-desk">
+        <div className="matrix-studio-pages" role="tablist" aria-label={t('pages')}>
+          {(['config', 'discover', 'create'] as const).map(item => (
+            <button
+              key={item}
+              type="button"
+              role="tab"
+              data-page-tab={item}
+              aria-selected={item === page}
+              onClick={() => { props.onPage(item) }}
+            >
+              <Glyph name={PAGE_GLYPH[item]} />
+              {t(PAGE_LABEL[item])}
+            </button>
+          ))}
+        </div>
+        <PageBody
+          t={t}
+          api={props.api}
+          channel={channel}
+          page={page}
+          selected={selected}
+          controls={props.controls}
+          onKeep={props.onKeep}
+        />
+      </div>
+    </div>
   )
 }
 
 function PageBody({
-  t, api, channel, page, selected, onKeep,
+  t, api, channel, page, selected, controls, onKeep,
 }: {
   t: Translate
   api: StudioApi
   channel: ChannelId
   page: PageId
   selected: Work | undefined
+  controls: WorkControls
   onKeep: (evidence: Evidence) => Promise<void>
 }): ReactNode {
   if (page === 'config') return <ConfigPage t={t} api={api} channel={channel} />
   if (page === 'discover') {
     return <DiscoverPage t={t} api={api} channel={channel} selected={selected} onKeep={onKeep} />
   }
-  return <CreatePage t={t} selected={selected} />
+  return <CreatePage t={t} selected={selected} controls={controls} />
+}
+
+function WorkRow({
+  t, work, selected, controls, onSelect,
+}: {
+  t: Translate
+  work: Work
+  selected: boolean
+  controls: WorkControls
+  onSelect: () => void
+}): ReactNode {
+  const editing = controls.editingId === work.id
+  const title = work.title.length > 0 ? work.title : t('untitled')
+  if (editing) {
+    return (
+      <form
+        role="listitem"
+        className="matrix-studio-rename"
+        data-editing={work.id}
+        onSubmit={event => {
+          event.preventDefault()
+          controls.onSaveTitle()
+        }}
+      >
+        <input
+          aria-label={t('workTitle')}
+          placeholder={t('untitled')}
+          maxLength={WORK_TITLE_MAX}
+          value={controls.draftTitle}
+          autoFocus
+          onChange={event => { controls.onDraftTitle(event.target.value) }}
+          onKeyDown={event => {
+            if (event.key === 'Escape') {
+              event.preventDefault()
+              controls.onCancelEdit()
+            }
+          }}
+        />
+        <span className="matrix-studio-rename-actions">
+          <button type="submit" className="matrix-studio-primary" data-action="save-title">{t('saveEdit')}</button>
+          <button type="button" data-action="cancel-edit" onClick={controls.onCancelEdit}>{t('cancelEdit')}</button>
+        </span>
+      </form>
+    )
+  }
+  return (
+    <div role="listitem" className="matrix-studio-work-row" data-current={selected ? 'true' : 'false'}>
+      <button
+        type="button"
+        className="matrix-studio-work"
+        data-work-id={work.id}
+        data-status={work.status}
+        aria-current={selected ? 'true' : undefined}
+        onClick={onSelect}
+      >
+        <span className="matrix-studio-work-title">
+          <span className="matrix-studio-dot" aria-hidden="true" />
+          <span>{title}</span>
+        </span>
+        <small>
+          <span>{t(STATUS_LABEL[work.status])}</span>
+          <span aria-hidden="true">·</span>
+          <span>{t(CHANNEL_LABEL[work.channel])}</span>
+        </small>
+      </button>
+      <WorkActions t={t} work={work} controls={controls} />
+    </div>
+  )
+}
+
+function WorkActions({ t, work, controls }: { t: Translate; work: Work; controls: WorkControls }): ReactNode {
+  if (controls.confirmId === work.id) {
+    return (
+      <div className="matrix-studio-work-actions">
+        <button type="button" className="matrix-studio-danger" data-action="confirm-delete" onClick={() => { controls.onConfirmDelete(work.id) }}>
+          {t('confirmDelete')}
+        </button>
+        <button type="button" data-action="cancel-delete" onClick={controls.onCancelDelete}>{t('cancelEdit')}</button>
+      </div>
+    )
+  }
+  return (
+    <div className="matrix-studio-work-actions">
+      <button type="button" data-action="edit" onClick={() => { controls.onEdit(work) }}>{t('editWork')}</button>
+      <button type="button" className="matrix-studio-danger" data-action="delete" onClick={() => { controls.onAskDelete(work) }}>{t('deleteWork')}</button>
+    </div>
+  )
 }
 
 function ConfigPage({ t, api, channel }: { t: Translate; api: StudioApi; channel: ChannelId }): ReactNode {
@@ -290,11 +538,41 @@ function ConfigPage({ t, api, channel }: { t: Translate; api: StudioApi; channel
     return () => { cancel = true }
   }, [api, channel])
   return (
-    <section data-page="config">
-      <p>{t('configLead')}</p>
-      <p>{t('install')}: {install?.status === 'unavailable' ? t('unavailable') : install?.reason}</p>
-      <p>{t('login')}: {login?.status === 'unavailable' ? t('unavailable') : login?.reason}</p>
+    <section className="matrix-studio-page" data-page="config">
+      <p className="matrix-studio-lead">{t('configLead')}</p>
+      <div className="matrix-studio-stats">
+        <StatusCard t={t} glyph="plug" label={t('install')} outcome={install} />
+        <StatusCard t={t} glyph="user" label={t('login')} outcome={login} />
+      </div>
     </section>
+  )
+}
+
+function StatusCard({
+  t, glyph, label, outcome,
+}: {
+  t: Translate
+  glyph: GlyphName
+  label: string
+  outcome: AdapterOutcome | undefined
+}): ReactNode {
+  const state = outcome?.status ?? 'pending'
+  const detail = outcome === undefined
+    ? t('loading')
+    : outcome.status === 'unavailable'
+      ? t('unavailable')
+      : outcome.reason ?? ''
+  return (
+    <article className="matrix-studio-stat" data-state={state}>
+      <header>
+        <span className="matrix-studio-stat-icon" aria-hidden="true"><Glyph name={glyph} /></span>
+        <span>{label}</span>
+        {outcome?.status === 'unavailable' ? (
+          <span className="matrix-studio-badge">{t('unavailableShort')}</span>
+        ) : null}
+      </header>
+      <p>{detail}</p>
+    </article>
   )
 }
 
@@ -351,52 +629,110 @@ function DiscoverPage({
     }
   }
   return (
-    <section data-page="discover">
-      <p>{t('discoverLead')}</p>
-      <form onSubmit={event => { void onSubmit(event) }}>
+    <section className="matrix-studio-page" data-page="discover">
+      <p className="matrix-studio-lead">{t('discoverLead')}</p>
+      <form className="matrix-studio-search" onSubmit={event => { void onSubmit(event) }}>
+        <Glyph name="search" />
         <input
           aria-label={t('searchQuery')}
+          placeholder={t('searchQuery')}
           value={query}
           onChange={event => { setQuery(event.target.value) }}
         />
-        <button type="submit">{t('search')}</button>
+        <button type="submit" className="matrix-studio-primary">{t('search')}</button>
       </form>
       {pending !== undefined ? (
         <article className="matrix-studio-result" data-search-result={pending.excerpt}>
-          <p>{pending.excerpt}</p>
+          <div className="matrix-studio-result-head">
+            <Glyph name="search" size={14} />
+            <strong>{pending.excerpt}</strong>
+          </div>
           {result?.status === 'unavailable' ? (
             <>
               <p data-adapter="unavailable">{t('unavailable')}</p>
-              <p>{t('searchKeptLead')}</p>
+              <p className="matrix-studio-hint">{t('searchKeptLead')}</p>
             </>
           ) : null}
-          {kept ? <p>{t('keptEvidence')}</p> : (
-            <button type="button" onClick={() => { void keep() }}>{t('keepEvidence')}</button>
+          {kept ? (
+            <p className="matrix-studio-kept"><Glyph name="check" size={14} />{t('keptEvidence')}</p>
+          ) : (
+            <button type="button" className="matrix-studio-primary" onClick={() => { void keep() }}>
+              <Glyph name="pin" size={14} />
+              {t('keepEvidence')}
+            </button>
           )}
-          {keepNotice !== undefined ? <p role="alert">{keepNotice}</p> : null}
+          {keepNotice !== undefined ? <Alert>{keepNotice}</Alert> : null}
         </article>
       ) : null}
     </section>
   )
 }
 
-function CreatePage({ t, selected }: { t: Translate; selected: Work | undefined }): ReactNode {
+function CreatePage({
+  t, selected, controls,
+}: {
+  t: Translate
+  selected: Work | undefined
+  controls: WorkControls
+}): ReactNode {
+  const editing = selected !== undefined && controls.editingId === selected.id
+  const draft = controls.draftTitle.trim()
+  const title = selected === undefined
+    ? ''
+    : editing
+      ? (draft.length > 0 ? draft : t('untitled'))
+      : (selected.title.length > 0 ? selected.title : t('untitled'))
   return (
-    <section data-page="create">
-      <p>{t('createLead')}</p>
-      {selected === undefined ? <p className="matrix-studio-muted">{t('noSelection')}</p> : (
+    <section className="matrix-studio-page" data-page="create">
+      {selected === undefined ? (
+        <div className="matrix-studio-empty">
+          <span className="matrix-studio-empty-mark" aria-hidden="true"><Glyph name="create" size={20} /></span>
+          <p className="matrix-studio-muted">{t('noSelection')}</p>
+          <p className="matrix-studio-hint">{t('createLead')}</p>
+        </div>
+      ) : (
         <>
-          <strong>{selected.title.length > 0 ? selected.title : t('untitled')}</strong>
-          <p>{t(CHANNEL_LABEL[selected.channel])}</p>
-          <p>{t(STATUS_LABEL[selected.status])}</p>
-          {selected.evidence.length > 0 ? (
-            <ul aria-label={t('evidence')}>
-              {selected.evidence.map(item => <li key={item.id}>{item.excerpt}</li>)}
-            </ul>
-          ) : null}
+          <article className="matrix-studio-sheet">
+            <div className="matrix-studio-sheet-head">
+              <h2>{title}</h2>
+              <WorkActions t={t} work={selected} controls={controls} />
+            </div>
+            <div className="matrix-studio-meta">
+              <span className="matrix-studio-chip" data-channel={selected.channel}>
+                <Glyph name={CHANNEL_GLYPH[selected.channel]} size={13} />
+                {t(CHANNEL_LABEL[selected.channel])}
+              </span>
+              <span className="matrix-studio-status" data-status={selected.status}>
+                {t(STATUS_LABEL[selected.status])}
+              </span>
+            </div>
+            <div className="matrix-studio-evidence-block">
+              <h3>{t('evidence')}</h3>
+              {selected.evidence.length > 0 ? (
+                <ul className="matrix-studio-evidence" aria-label={t('evidence')}>
+                  {selected.evidence.map(item => (
+                    <li key={item.id}>
+                      <Glyph name="pin" size={13} />
+                      <span>{item.excerpt}</span>
+                    </li>
+                  ))}
+                </ul>
+              ) : <p className="matrix-studio-hint">{t('noEvidence')}</p>}
+            </div>
+          </article>
+          <p className="matrix-studio-note">{t('createLead')}</p>
         </>
       )}
     </section>
+  )
+}
+
+function Alert({ children }: { children: ReactNode }): ReactNode {
+  return (
+    <p role="alert" className="matrix-studio-alert">
+      <Glyph name="alert" size={14} />
+      <span>{children}</span>
+    </p>
   )
 }
 

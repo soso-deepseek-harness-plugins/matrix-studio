@@ -65,6 +65,12 @@ describe('host plugin', () => {
         blocks: [{ id: 'block1', revision: 1, text: '原文' }],
         evidence: [{ id: 'evidence1', excerpt: '水槽宽度' }],
       })
+      const renamed = await second.renameWork(created.id, '  水槽宽度  ')
+      expect(renamed.title).toBe('水槽宽度')
+      expect(renamed.blocks).toEqual([{ id: 'block1', kind: 'paragraph', revision: 1, text: '原文' }])
+      expect(await second.deleteWork(created.id)).toBe(created.id)
+      const third = apply(new Context(), { profileDir: profile })
+      expect(await third.listWorks()).toEqual({ works: [], errors: [] })
     } finally {
       await rm(profile, { recursive: true, force: true })
     }

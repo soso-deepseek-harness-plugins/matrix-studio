@@ -18,7 +18,7 @@ type StudioInjected = {
     t: Translate;
 } & StudioApi;
 /** Centre page. The slot passes locale `t` and the remote methods; a session id is not required. */
-export declare function StudioMain({ t, listWorks, createWork, addEvidence, callAdapter }: StudioInjected): ReactNode;
+export declare function StudioMain({ t, listWorks, createWork, addEvidence, renameWork, deleteWork, callAdapter, }: StudioInjected): ReactNode;
 export declare function Studio({ t, api, host, width }: StudioProps): ReactNode;
 export {};
 //# sourceMappingURL=Studio.d.ts.map

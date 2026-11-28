@@ -16,6 +16,8 @@ export const WX_KINDS = ['cover', 'title', 'digest', 'paragraph'] as const
 
 const ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]{0,80}$/
 
+export const WORK_TITLE_MAX = 80
+
 export interface Block {
   id: string
   kind: string
@@ -67,6 +69,11 @@ export function createWorkId(): string {
   return globalThis.crypto.randomUUID()
 }
 
+export function assertWorkId(id: string): string {
+  if (!ID_PATTERN.test(id)) throw new WorkStoreError('invalid work id')
+  return id
+}
+
 export function createBlock(id: string, kind: string, text: string): Block {
   return { id, kind, revision: 1, text }
 }
@@ -93,6 +100,18 @@ export function withEvidence(work: Work, evidence: Evidence): Work {
     ...work,
     blocks: work.blocks.map(block => ({ ...block })),
     evidence: [...work.evidence, { ...evidence }],
+  }
+}
+
+/** Replace the title. Block text, revision, status, and evidence stay as they were. */
+export function withTitle(work: Work, title: string): Work {
+  const next = title.trim()
+  if (next.length > WORK_TITLE_MAX) throw new WorkStoreError('invalid title')
+  return {
+    ...work,
+    title: next,
+    blocks: work.blocks.map(block => ({ ...block })),
+    evidence: work.evidence.map(item => ({ ...item })),
   }
 }
 

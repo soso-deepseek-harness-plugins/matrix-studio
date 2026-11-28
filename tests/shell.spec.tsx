@@ -48,6 +48,18 @@ function memoryApi(initial: Work[] = [], errors: { id: string; message: string }
       works[index] = next
       return structuredClone(next)
     },
+    async renameWork(workId: string, title: string) {
+      const index = works.findIndex(work => work.id === workId)
+      if (index < 0) throw new Error('missing work')
+      const next = { ...structuredClone(works[index]), title: title.trim() }
+      works[index] = next
+      return structuredClone(next)
+    },
+    async deleteWork(workId: string) {
+      const index = works.findIndex(work => work.id === workId)
+      if (index < 0) throw new Error('missing work')
+      works.splice(index, 1)
+    },
     async callAdapter() {
       return { status: 'unavailable', reason: 'adapter-unavailable' }
     },
@@ -104,6 +116,8 @@ describe('studio shell', () => {
         listWorks={api.listWorks}
         createWork={api.createWork}
         addEvidence={api.addEvidence}
+        renameWork={api.renameWork}
+        deleteWork={api.deleteWork}
         callAdapter={api.callAdapter}
       />,
     )
@@ -160,22 +174,24 @@ describe('studio shell', () => {
     expect(buttonNamed(view.host, '创作')).toBeTruthy()
   })
 
-  it('shows station names for a disabled domain and does not create a work', async () => {
+  it('shows only a later notice for closed domains and does not create a work', async () => {
     const api = memoryApi()
     const view = mount(<Studio t={translate('zh')} api={api} width={900} />)
     roots.push(view.root)
     await flush()
-    await click(buttonNamed(view.host, '电商'))
-    expect(view.host.textContent).toContain('候选池')
-    expect(view.host.textContent).toContain('不能新建作品')
-    expect(buttonNamed(view.host, '新作品')).toBeUndefined()
-    expect(buttonNamed(view.host, '配置')).toBeUndefined()
-    expect(buttonNamed(view.host, '发现')).toBeUndefined()
-    expect(buttonNamed(view.host, '创作')).toBeUndefined()
+    for (const name of ['电商', '办公', '股票']) {
+      await click(buttonNamed(view.host, name))
+      expect(view.host.querySelector('[data-domain-state="soon"]')?.textContent?.trim()).toBe('稍后开放')
+      expect(view.host.textContent).not.toContain('候选池')
+      expect(view.host.textContent).not.toContain('素材入库')
+      expect(view.host.textContent).not.toContain('站名')
+      expect(buttonNamed(view.host, '新作品')).toBeUndefined()
+      expect(buttonNamed(view.host, '配置')).toBeUndefined()
+      expect(buttonNamed(view.host, '发现')).toBeUndefined()
+      expect(buttonNamed(view.host, '创作')).toBeUndefined()
+    }
+    expect(view.host.querySelector('[data-domain="stock"]')).toBeTruthy()
     expect(api.created).toEqual([])
-    await click(buttonNamed(view.host, '上班'))
-    expect(view.host.textContent).toContain('素材入库')
-    expect(buttonNamed(view.host, '新作品')).toBeUndefined()
   })
 
   it('creates a work on the enabled channel and reports a corrupt file', async () => {
@@ -229,13 +245,60 @@ describe('studio shell', () => {
     expect(fetchSpy).not.toHaveBeenCalled()
   })
 
-  it('shows the English station names for a disabled domain', async () => {
+  it('shows the English later notice for closed domains', async () => {
     const api = memoryApi()
     const view = mount(<Studio t={translate('en')} api={api} width={900} />)
     roots.push(view.root)
     await flush()
     await click(buttonNamed(view.host, 'Commerce'))
-    expect(view.host.textContent).toContain('Candidate pool')
-    expect(view.host.textContent).toContain('A work cannot be created')
+    expect(view.host.textContent).toContain('Opens later')
+    expect(view.host.textContent).not.toContain('Candidate pool')
+    await click(buttonNamed(view.host, 'Stocks'))
+    expect(view.host.querySelector('[data-domain="stock"]')).toBeTruthy()
+    expect(view.host.querySelector('[data-domain-state="soon"]')?.textContent).toContain('Opens later')
+    expect(buttonNamed(view.host, 'New work')).toBeUndefined()
+  })
+
+  it('renames a work without touching its blocks and deletes it after confirmation', async () => {
+    const work = newWork('xhs', 'work1', '先量水槽')
+    work.blocks = [createBlock('block1', 'paragraph', '原文')]
+    work.evidence = [{
+      id: 'evidence1',
+      source: 'xhs',
+      capturedAt: '2026-11-27T00:00:00.000Z',
+      excerpt: '水槽宽度',
+    }]
+    const api = memoryApi([work])
+    const view = mount(<Studio t={translate('zh')} api={api} width={900} />)
+    roots.push(view.root)
+    await flush()
+    await click(view.host.querySelector('[data-action="edit"]') as HTMLButtonElement)
+    const input = view.host.querySelector('input')
+    expect(input?.getAttribute('aria-label')).toBe('作品名称')
+    expect(input?.value).toBe('先量水槽')
+    await typeInto(input, '  改过的标题  ')
+    expect(view.host.querySelector('[data-page="create"] h2')?.textContent).toBe('改过的标题')
+    await click(buttonNamed(view.host, '取消'))
+    expect(view.host.querySelector('[data-work-id="work1"]')?.textContent).toContain('先量水槽')
+    expect(api.works[0].title).toBe('先量水槽')
+    await click(view.host.querySelector('[data-action="edit"]') as HTMLButtonElement)
+    await typeInto(view.host.querySelector('input'), '改过的标题')
+    await click(buttonNamed(view.host, '保存'))
+    expect(view.host.querySelector('[data-work-id="work1"]')?.textContent).toContain('改过的标题')
+    expect(view.host.querySelector('[data-page="create"] h2')?.textContent).toBe('改过的标题')
+    expect(api.works[0].title).toBe('改过的标题')
+    expect(api.works[0].status).toBe('创作中')
+    expect(api.works[0].blocks).toEqual([{ id: 'block1', kind: 'paragraph', revision: 1, text: '原文' }])
+    expect(api.works[0].evidence.map(item => item.excerpt)).toEqual(['水槽宽度'])
+    await click(view.host.querySelector('[data-action="delete"]') as HTMLButtonElement)
+    expect(buttonNamed(view.host, '确认删除')).toBeTruthy()
+    expect(api.works).toHaveLength(1)
+    await click(buttonNamed(view.host, '取消'))
+    expect(view.host.querySelector('[data-work-id="work1"]')).toBeTruthy()
+    await click(view.host.querySelector('[data-action="delete"]') as HTMLButtonElement)
+    await click(buttonNamed(view.host, '确认删除'))
+    expect(view.host.querySelector('[data-work-id="work1"]')).toBeNull()
+    expect(view.host.textContent).toContain('还没有作品')
+    expect(api.works).toEqual([])
   })
 })

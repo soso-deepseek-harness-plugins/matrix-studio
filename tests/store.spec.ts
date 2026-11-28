@@ -8,6 +8,8 @@ import {
   createPatch,
   newWork,
   withEvidence,
+  withTitle,
+  WORK_TITLE_MAX,
   type Work,
 } from '../src/shared/work.ts'
 import { listWorks, readWork, saveWork, WorkStore } from '../src/host/store.ts'
@@ -106,6 +108,37 @@ describe('work store', () => {
     expect(findSecret(benign)).toBeUndefined()
     await saveWork(dir, benign)
     expect((await readWork(dir, work.id)).evidence[0].excerpt).toContain('cookie 配方')
+  })
+
+  it('renames a work without changing blocks and deletes only that file', async () => {
+    const dir = await tempDir()
+    const work = draft()
+    work.evidence = [{
+      id: 'evidence1',
+      source: 'note',
+      capturedAt: '2026-11-27T00:00:00.000Z',
+      excerpt: '留下的摘录',
+    }]
+    await saveWork(dir, work)
+    const other = newWork('wx', 'work2', '另一篇')
+    await saveWork(dir, other)
+    const store = new WorkStore(dir)
+    const renamed = await store.rename(work.id, '  新标题  ')
+    expect(renamed.title).toBe('新标题')
+    expect(renamed.status).toBe('创作中')
+    expect(renamed.channel).toBe('xhs')
+    expect(renamed.blocks).toEqual(work.blocks)
+    expect(renamed.evidence).toEqual(work.evidence)
+    expect(withTitle(work, '新标题').blocks[0].revision).toBe(1)
+    const loaded = await readWork(dir, work.id)
+    expect(loaded.title).toBe('新标题')
+    expect(loaded.blocks[0].revision).toBe(1)
+    await expect(store.rename(work.id, '名'.repeat(WORK_TITLE_MAX + 1))).rejects.toThrow(/invalid title/)
+    expect((await readWork(dir, work.id)).title).toBe('新标题')
+    await expect(store.remove('../secrets')).rejects.toThrow(/invalid work id/)
+    await store.remove(work.id)
+    await expect(readWork(dir, work.id)).rejects.toThrow()
+    expect((await store.list()).works.map(item => item.id)).toEqual(['work2'])
   })
 })
 

@@ -218,7 +218,7 @@
       <header class="hero">
         <div class="eyebrow">matrix-studio</div>
         <h1>矩阵工坊技术方案</h1>
-        <p class="lead">个人 AI 工作台，做成 deepseek-harness 的宿主插件。第一阶段交付多媒体运营里的小红书和微信公众号。领域壳先搭好，电商和上班只登记，不开工位。</p>
+        <p class="lead">个人 AI 工作台，做成 deepseek-harness 的宿主插件。第一阶段交付多媒体运营里的小红书和微信公众号。领域壳先搭好，电商和办公只登记，不开工位。</p>
       </header>
 
       <section id="summary">
@@ -229,7 +229,7 @@
           <thead><tr><th>定下来的事</th><th>内容</th></tr></thead>
           <tbody>
             <tr><td>座位</td><td>左侧栏一行，中栏整页。不占用会话页签。</td></tr>
-            <tr><td>领域</td><td>多媒体运营可用。电商、上班只显示以后的站名。</td></tr>
+            <tr><td>领域</td><td>多媒体运营可用。电商、办公只显示以后的站名。</td></tr>
             <tr><td>渠道</td><td>一篇作品只属于一个渠道，按该渠道的版式渲染。</td></tr>
             <tr><td>创作</td><td>渲染稿在左，本篇对话在右。选区变成引用，补丁需接受。</td></tr>
             <tr><td>小红书</td><td>安装 CLI / skill，扫码登录，搜索，发布前停一次。</td></tr>
@@ -247,7 +247,7 @@
               <span class="brand">矩阵工坊</span>
               <button type="button" class="pill" aria-selected="true">多媒体运营</button>
               <button type="button" class="pill quiet" disabled>电商</button>
-              <button type="button" class="pill quiet" disabled>上班</button>
+              <button type="button" class="pill quiet" disabled>办公</button>
             </div>
             <div class="app-sub">
               <button type="button" class="pill" aria-selected="true">小红书</button>
@@ -276,7 +276,7 @@
             </div>
           </div>
         </div>
-        <p class="frame-note">窄屏时作品列表改到工作区上方，三页名称保持可见。电商和上班可以点开看站名，不能新建作品。</p>
+        <p class="frame-note">窄屏时作品列表改到工作区上方，三页名称保持可见。电商和办公可以点开看站名，不能新建作品。</p>
       </section>
 
       <section id="config">
@@ -467,7 +467,7 @@
         <h2>实现优先级</h2>
         <p>四份 OpenSpec 变更按这个顺序做。第一份只定框架和架构，不接真实的小红书或公众号。</p>
         <div class="node" style="margin-bottom:10px">
-          <div class="prio"><span class="num">1</span><div><strong>01-studio-framework</strong><span class="meta">openspec/changes/01-studio-framework</span><p>中栏座位、领域壳、三页、作品库、块和修订号、密钥边界、适配器接口。电商和上班只登记。</p></div></div>
+          <div class="prio"><span class="num">1</span><div><strong>01-studio-framework</strong><span class="meta">openspec/changes/01-studio-framework</span><p>中栏座位、领域壳、三页、作品库、块和修订号、密钥边界、适配器接口。电商和办公只登记。</p></div></div>
         </div>
         <div class="node" style="margin-bottom:10px">
           <div class="prio"><span class="num">2</span><div><strong>02-creation-canvas</strong><span class="meta">openspec/changes/02-creation-canvas · 依赖 01</span><p>两种渲染、选区引用、补丁的接受与放弃、一篇作品绑定一场会话。</p></div></div>

@@ -3,6 +3,11 @@
  * Web client artifact. The host loads `exports["./client"]` as a classic script
  * and only accepts a `window.__ModuleLoader__.load` factory. `tsc` stays the
  * host and type build; this bundle is the browser entry.
+ *
+ * `checks.legacyCjs` stays off. tsdown warns whenever a CJS build targets
+ * modern Node, assuming the package is a published library that should be ESM.
+ * This file is the host factory (`require` in, `module.exports` out), so CJS
+ * is the loader contract.
  */
 import { readFileSync } from 'node:fs'
 import { defineConfig } from 'tsdown'
@@ -18,6 +23,7 @@ export default defineConfig({
   dts: false,
   sourcemap: true,
   clean: false,
+  checks: { legacyCjs: false },
   deps: {
     neverBundle: ['react', 'react/jsx-runtime', 'react-dom', 'react-dom/client'],
   },

@@ -52,6 +52,17 @@ export class StudioRemote extends TypertRemoteService {
   }
 
   @Remote
+  async renameWork(workId: string, title: string): Promise<Work> {
+    return this.store.rename(workId, title)
+  }
+
+  @Remote
+  async deleteWork(workId: string): Promise<string> {
+    await this.store.remove(workId)
+    return workId
+  }
+
+  @Remote
   async callAdapter(channel: string, method: string, input: string): Promise<AdapterOutcome> {
     return dispatchAdapter(channel, method, input)
   }

@@ -13,5 +13,8 @@ export declare class WorkStore {
      * Keep a source on the work. Block text and revision numbers stay as they were.
      */
     addEvidence(workId: string, evidence: Evidence): Promise<Work>;
+    /** Change the title only. Channel, status, blocks, and evidence stay on disk as stored. */
+    rename(workId: string, title: string): Promise<Work>;
+    remove(workId: string): Promise<void>;
 }
 //# sourceMappingURL=store.d.ts.map

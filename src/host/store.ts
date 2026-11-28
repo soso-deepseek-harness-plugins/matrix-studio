@@ -8,9 +8,11 @@ import type { ChannelId } from '../shared/domain.js'
 import { channelCreatable } from '../shared/domain.js'
 import { findSecret, SecretFieldError } from '../shared/secret.js'
 import {
+  assertWorkId,
   newWork,
   parseWork,
   withEvidence,
+  withTitle,
   WorkStoreError,
   type Evidence,
   type Work,
@@ -87,5 +89,19 @@ export class WorkStore {
     if (this.worksDir === undefined) throw new WorkStoreError('no-profile')
     const current = await readWork(this.worksDir, workId)
     return saveWork(this.worksDir, withEvidence(current, evidence))
+  }
+
+  /** Change the title only. Channel, status, blocks, and evidence stay on disk as stored. */
+  async rename(workId: string, title: string): Promise<Work> {
+    if (this.worksDir === undefined) throw new WorkStoreError('no-profile')
+    const current = await readWork(this.worksDir, assertWorkId(workId))
+    return saveWork(this.worksDir, withTitle(current, title))
+  }
+
+  async remove(workId: string): Promise<void> {
+    if (this.worksDir === undefined) throw new WorkStoreError('no-profile')
+    const id = assertWorkId(workId)
+    await readWork(this.worksDir, id)
+    await rm(join(this.worksDir, `${id}.json`))
   }
 }

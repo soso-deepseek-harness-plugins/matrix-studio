@@ -11,6 +11,8 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
         'studio/listWorks'(signal?: AbortSignal): Promise<RemoteResult<WorkList>>;
         'studio/createWork'(channel: string, signal?: AbortSignal): Promise<RemoteResult<Work>>;
         'studio/addEvidence'(workId: string, evidence: Evidence, signal?: AbortSignal): Promise<RemoteResult<Work>>;
+        'studio/renameWork'(workId: string, title: string, signal?: AbortSignal): Promise<RemoteResult<Work>>;
+        'studio/deleteWork'(workId: string, signal?: AbortSignal): Promise<RemoteResult<string>>;
         'studio/callAdapter'(channel: string, method: string, input: string, signal?: AbortSignal): Promise<RemoteResult<AdapterOutcome>>;
     }
     interface TypertRemoteNamespaceMap {

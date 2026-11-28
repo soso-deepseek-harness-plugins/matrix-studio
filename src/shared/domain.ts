@@ -1,6 +1,6 @@
-/** Registered domains. Only media can create works in this change. */
+/** Registered domains. Only media can create works. The others stay closed. */
 
-export type DomainId = 'media' | 'commerce' | 'office'
+export type DomainId = 'media' | 'commerce' | 'office' | 'stock'
 
 export type ChannelId = 'xhs' | 'wx'
 
@@ -17,8 +17,8 @@ export interface Domain {
 }
 
 /**
- * Commerce and office station names are the ones registered when the studio
- * shell was planned. They are labels only: those domains have no channels.
+ * Commerce and office still carry the station names registered with the shell.
+ * Closed domains do not show those names, and none of them can create a work.
  */
 export const domains: readonly Domain[] = [
   {
@@ -50,6 +50,12 @@ export const domains: readonly Domain[] = [
       'stageOfficeDeck',
       'stageOfficeExport',
     ],
+    channels: [],
+  },
+  {
+    id: 'stock',
+    enabled: false,
+    stages: [],
     channels: [],
   },
 ]

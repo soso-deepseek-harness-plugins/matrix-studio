@@ -47,6 +47,12 @@ export async function apply(ctx: Context): Promise<void> {
       addEvidence: (workId: string, evidence: Evidence) => (
         unwrap<Work>(studioCtx.remote.studio.addEvidence(workId, evidence))
       ),
+      renameWork: (workId: string, title: string) => (
+        unwrap<Work>(studioCtx.remote.studio.renameWork(workId, title))
+      ),
+      deleteWork: async (workId: string) => {
+        await unwrap(studioCtx.remote.studio.deleteWork(workId))
+      },
       callAdapter: (channel, method, input = '') => (
         unwrap<AdapterOutcome>(studioCtx.remote.studio.callAdapter(channel, method, input))
       ),
