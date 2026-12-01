@@ -10,7 +10,7 @@ import type { Evidence, Patch, Work, WorkList } from '../shared/work.js';
 declare module '@deepseek-ai/dsh-typert-protocol' {
     interface TypertRemoteMap {
         'studio/listWorks'(signal?: AbortSignal): Promise<RemoteResult<WorkList>>;
-        'studio/createWork'(channel: string, signal?: AbortSignal): Promise<RemoteResult<Work>>;
+        'studio/createWork'(channel: string, accountId: string, signal?: AbortSignal): Promise<RemoteResult<Work>>;
         'studio/ensureSession'(workId: string, signal?: AbortSignal): Promise<RemoteResult<Work>>;
         'studio/addEvidence'(workId: string, evidence: Evidence, signal?: AbortSignal): Promise<RemoteResult<Work>>;
         'studio/renameWork'(workId: string, title: string, signal?: AbortSignal): Promise<RemoteResult<Work>>;

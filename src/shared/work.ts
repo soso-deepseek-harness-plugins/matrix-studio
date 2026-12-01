@@ -58,6 +58,8 @@ export interface Work {
   sessionId?: string
   /** Present after a draft write. Absent on works that have not been delivered. */
   receipt?: DeliveryReceipt
+  /** Official account this work belongs to. Xiaohongshu works omit it. */
+  accountId?: string
 }
 
 export class WorkStoreError extends Error {
@@ -154,6 +156,16 @@ export function createPatch(blockId: string, baseRevision: number, replacement: 
   return { blockId, baseRevision, replacement }
 }
 
+/** Record which official account owns the work. Block text and revision stay as they were. */
+export function withAccount(work: Work, accountId: string): Work {
+  return {
+    ...work,
+    accountId: readId(accountId, 'account id'),
+    blocks: work.blocks.map(block => ({ ...block })),
+    evidence: work.evidence.map(item => ({ ...item })),
+  }
+}
+
 /** Record the harness session id. Block text, revision, and evidence stay as they were. */
 export function withSession(work: Work, sessionId: string): Work {
   return {
@@ -174,6 +186,8 @@ export function parseWork(input: unknown): Work {
   const channel = readChannel(raw.channel)
   const status = readStatus(raw.status)
   if (typeof raw.title !== 'string') throw new WorkStoreError('invalid title')
+  if (raw.accountId !== undefined && channel !== 'wx') throw new WorkStoreError('invalid account')
+  const accountId = raw.accountId === undefined ? undefined : readId(raw.accountId, 'account id')
   return {
     version: WORK_VERSION,
     id,
@@ -184,6 +198,7 @@ export function parseWork(input: unknown): Work {
     evidence: parseEvidence(raw.evidence),
     ...(raw.sessionId === undefined ? {} : { sessionId: assertSessionId(raw.sessionId) }),
     ...(raw.receipt === undefined ? {} : { receipt: parseReceipt(raw.receipt) }),
+    ...(accountId !== undefined ? { accountId } : {}),
   }
 }
 

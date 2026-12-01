@@ -73,11 +73,22 @@ export interface AdapterOutcome {
   mpReason?: string
   /** Datacube figures for the board page. Secrets are not included. */
   board?: BoardReport
+  /** Official accounts on this profile. Secrets are not included. */
+  accounts?: WxAccountSummary[]
+  /** Account the masks and draft defaults describe. */
+  accountId?: string
+}
+
+export interface WxAccountSummary {
+  id: string
+  label: string
+  appIdMask: string
+  workCount: number
 }
 
 export interface ChannelAdapter {
   installStatus(): Promise<AdapterOutcome>
-  loginStatus(): Promise<AdapterOutcome>
+  loginStatus(input?: string): Promise<AdapterOutcome>
   search(query: string): Promise<AdapterOutcome>
   read(sourceId: string): Promise<AdapterOutcome>
   deliver(payload: string): Promise<AdapterOutcome>

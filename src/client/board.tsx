@@ -9,7 +9,21 @@ import type { BoardReport, MiniSlice, OfficialSlice } from '../shared/board.js'
 
 type Translate = (key: StudioKey, params?: Record<string, unknown>) => string
 
-export function BoardPage({ t, api }: { t: Translate; api: StudioApi }): ReactNode {
+function boardInput(accountId: string | undefined, refresh: boolean): string {
+  const body: Record<string, unknown> = {}
+  if (accountId !== undefined) body.accountId = accountId
+  if (refresh) body.refresh = true
+  return Object.keys(body).length === 0 ? '' : JSON.stringify(body)
+}
+
+export function BoardPage({
+  t, api, accountId, accountLabel,
+}: {
+  t: Translate
+  api: StudioApi
+  accountId?: string
+  accountLabel?: string
+}): ReactNode {
   const [report, setReport] = useState<BoardReport | undefined>(undefined)
   const [failed, setFailed] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -17,7 +31,7 @@ export function BoardPage({ t, api }: { t: Translate; api: StudioApi }): ReactNo
   useEffect(() => {
     let cancel = false
     setBusy(true)
-    void api.callAdapter('wx', 'board', '').then(result => {
+    void api.callAdapter('wx', 'board', boardInput(accountId, false)).then(result => {
       if (cancel) return
       setBusy(false)
       if (result.board === undefined) {
@@ -33,14 +47,14 @@ export function BoardPage({ t, api }: { t: Translate; api: StudioApi }): ReactNo
       }
     })
     return () => { cancel = true }
-  }, [api])
+  }, [api, accountId])
 
   async function refresh(): Promise<void> {
     if (busy) return
     setBusy(true)
     setFailed(false)
     try {
-      const result = await api.callAdapter('wx', 'board', JSON.stringify({ refresh: true }))
+      const result = await api.callAdapter('wx', 'board', boardInput(accountId, true))
       if (result.board === undefined) {
         setFailed(true)
         return
@@ -64,17 +78,17 @@ export function BoardPage({ t, api }: { t: Translate; api: StudioApi }): ReactNo
       </div>
       {busy && report === undefined ? <p className="matrix-studio-hint">{t('boardLoading')}</p> : null}
       {failed ? <p role="alert" className="matrix-studio-alert"><span>{t('boardFailed')}</span></p> : null}
-      {report !== undefined ? <OfficialBoard t={t} slice={report.official} /> : null}
+      {report !== undefined ? <OfficialBoard t={t} slice={report.official} accountLabel={accountLabel} /> : null}
       {report !== undefined ? <MiniBoard t={t} slice={report.mini} /> : null}
     </section>
   )
 }
 
-function OfficialBoard({ t, slice }: { t: Translate; slice: OfficialSlice }): ReactNode {
+function OfficialBoard({ t, slice, accountLabel }: { t: Translate; slice: OfficialSlice; accountLabel?: string }): ReactNode {
   const net = slice.newUser - slice.cancelUser
   return (
     <div className="matrix-studio-section" data-board="official" data-board-status={slice.status}>
-      <h3>{t('boardOfficial')}</h3>
+      <h3 data-account-label={accountLabel}>{accountLabel ?? t('boardOfficial')}</h3>
       {slice.status !== 'ok' ? <p className="matrix-studio-hint">{sliceReason(t, slice.reason, slice.detail, 'boardOfficialEmpty')}</p> : null}
       <div className="matrix-studio-stats">
         {slice.status === 'ok' ? <Metric label={t('boardNewUser')} value={String(slice.newUser)} metric="new-user" /> : null}

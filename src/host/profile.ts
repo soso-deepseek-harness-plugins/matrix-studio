@@ -26,9 +26,14 @@ export function secretFile(profileDir: string): string {
   return join(profileDir, 'matrix-studio', 'secrets.json')
 }
 
-/** Draft defaults. This file holds no AppSecret. */
+/** Draft defaults kept for a profile that has not been migrated. This file holds no AppSecret. */
 export function wxSettingsFile(profileDir: string): string {
   return join(profileDir, 'matrix-studio', 'wx-settings.json')
+}
+
+/** Official-account names and draft defaults. AppSecret stays in the secret file. */
+export function wxAccountsFile(profileDir: string): string {
+  return join(profileDir, 'matrix-studio', 'wx-accounts.json')
 }
 
 /** Yesterday's datacube pull. Opening the board again reads this before the network. */

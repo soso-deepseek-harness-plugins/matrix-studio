@@ -94,9 +94,16 @@ export declare const zh: {
     readonly appId: "AppID";
     readonly appSecret: "AppSecret";
     readonly accountSection: "账号";
-    readonly credentialHint: "用于写入草稿箱。两项都留空时，已保存的密钥保持不变。";
+    readonly credentialHint: "留空不会覆盖已保存的密钥。要去掉 AppID 和 AppSecret，先点清空再保存。";
+    readonly credentialPair: "AppID 和 AppSecret 要一起填写，或一起留空。";
+    readonly clearCredentials: "清空";
+    readonly undoClear: "取消清空";
+    readonly clearCredentialsPending: "保存后会去掉已保存的 AppID 和 AppSecret。";
+    readonly clearMiniPending: "保存后会去掉已保存的小程序 AppID 和 AppSecret。";
     readonly fansOnlyNeedsComment: "先开启留言";
     readonly saveCredentials: "保存";
+    readonly saveAccount: "保存账号";
+    readonly saveMini: "保存小程序";
     readonly appIdMasked: "AppID · {mask}";
     readonly secretMasked: "AppSecret 只写 · {mask}";
     readonly probeOk: "可以写入草稿箱";
@@ -121,7 +128,7 @@ export declare const zh: {
     readonly fansOnlyComment: "仅粉丝可留言";
     readonly draftDefaults: "写入草稿箱";
     readonly miniProgram: "小程序";
-    readonly miniHint: "只用于数据看板。不填不影响写入草稿。";
+    readonly miniHint: "只用于数据看板。留空不会覆盖已保存的小程序密钥。";
     readonly mpAppId: "小程序 AppID";
     readonly mpAppSecret: "小程序 AppSecret";
     readonly mpSaved: "小程序密钥已保存。";
@@ -175,6 +182,18 @@ export declare const zh: {
     readonly stageOfficeDraft: "文稿";
     readonly stageOfficeDeck: "演示结构";
     readonly stageOfficeExport: "导出";
+    readonly addAccount: "添加账号";
+    readonly accountMenu: "公众号账号";
+    readonly accountName: "名称";
+    readonly thisAccountEmpty: "这个账号还没有作品";
+    readonly addAccountFirst: "先添加一个公众号，作品会归到它名下。";
+    readonly removeAccount: "移除账号";
+    readonly removeAccountBlocked: "还有 {count} 篇作品，先删除后再移除。";
+    readonly removeAccountConfirm: "将删除本机保存的 AppSecret 和这个号的草稿默认。微信草稿箱里的稿不会被撤回。";
+    readonly duplicateAppId: "这个 AppID 已经在列表里。";
+    readonly appIdLocked: "已有作品，AppID 已锁定。";
+    readonly hasWorks: "还有作品，不能移除这个号。";
+    readonly removeAccountNow: "确认移除";
 };
 export declare const en: {
     [Key in keyof typeof zh]: string;

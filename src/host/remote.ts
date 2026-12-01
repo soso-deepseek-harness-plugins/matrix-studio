@@ -8,6 +8,8 @@ import type { ChannelId } from '../shared/domain.js'
 import type { AdapterOutcome } from '../shared/adapter.js'
 import type { AcceptOutcome, Selection, TurnResult } from '../shared/patch.js'
 import { WorkStoreError, type Evidence, type Patch, type Work, type WorkList } from '../shared/work.js'
+import type { WxRoster } from './wx-accounts.js'
+import { migrateWxAccounts } from './wx-migrate.js'
 import { dispatchAdapter, invokeAdapter } from './adapters.js'
 import { wxAdapterFor } from './wx.js'
 import { publishXhs } from './xhs-publish.js'
@@ -54,14 +56,43 @@ export class StudioRemote extends TypertRemoteService {
 
   @Remote
   async listWorks(): Promise<WorkList> {
-    return this.store.list()
+    const roster = await this.prepareAccounts()
+    const listed = await this.store.list()
+    if (roster === undefined || !roster.worksMigrated) return listed
+    const known = new Set(roster.accounts.map(account => account.id))
+    const works: Work[] = []
+    const errors = [...listed.errors]
+    for (const work of listed.works) {
+      if (work.channel === 'wx' && (work.accountId === undefined || !known.has(work.accountId))) {
+        errors.push({ id: work.id, message: 'invalid account' })
+        continue
+      }
+      works.push(work)
+    }
+    return { works, errors }
   }
 
   @Remote
-  async createWork(channel: string): Promise<Work> {
+  async createWork(channel: string, accountId = ''): Promise<Work> {
     const sessionId = openSession(this.ctx)
-    const work = await this.store.create(asChannel(channel))
+    const id = accountId.trim()
+    const account = id.length > 0 ? id : undefined
+    if (channel === 'wx' && this.profileDir !== undefined) {
+      const roster = await this.prepareAccounts()
+      const known = roster?.accounts.some(item => item.id === account) === true
+      if (account !== undefined && !known) throw new WorkStoreError('invalid account')
+      if (account === undefined && roster !== undefined && roster.worksMigrated && roster.accounts.length > 0) {
+        throw new WorkStoreError('invalid account')
+      }
+    }
+    const work = await this.store.create(asChannel(channel), channel === 'wx' ? account : undefined)
     return this.store.attachSession(work.id, sessionId)
+  }
+
+  /** Migrate a version 1 official-account pair before the roster is read. */
+  private async prepareAccounts(): Promise<WxRoster | undefined> {
+    if (this.profileDir === undefined) return undefined
+    return migrateWxAccounts(this.profileDir, this.store.worksDir)
   }
 
   /**

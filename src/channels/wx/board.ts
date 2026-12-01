@@ -32,12 +32,17 @@ export interface VisitDay {
   visitDepth: number
 }
 
-export interface BoardCache {
-  version: 1
-  officialAppId: string
-  miniAppId: string
+export interface OfficialBucket {
+  appId: string
   users?: { begin: string; end: string; newUser: number; cancelUser: number; cumulateUser: number }
   articles: Record<string, BoardArticle[]>
+}
+
+export interface BoardCache {
+  version: 2
+  /** Keyed by account id. A cache written before accounts existed is read into the AppID key. */
+  official: Record<string, OfficialBucket>
+  miniAppId: string
   visits: Record<string, VisitDay>
   retain?: { date: string; retainNew?: number; retainActive?: number }
   pages?: { date: string; list: BoardPageStat[] }
@@ -47,22 +52,21 @@ type Failure = { ok: false; code: ProbeCode; detail?: string }
 type Pull<T> = { ok: true; value: T } | Failure
 
 export function emptyCache(): BoardCache {
-  return { version: 1, officialAppId: '', miniAppId: '', articles: {}, visits: {} }
+  return { version: 2, official: {}, miniAppId: '', visits: {} }
 }
 
 export function cacheFrom(value: unknown): BoardCache {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return emptyCache()
-  const raw = value as Partial<BoardCache>
-  if (raw.version !== 1) return emptyCache()
+  const raw = value as Record<string, unknown>
+  if (raw.version === 1) return cacheFromLegacy(raw)
+  if (raw.version !== 2) return emptyCache()
   return {
-    version: 1,
-    officialAppId: typeof raw.officialAppId === 'string' ? raw.officialAppId : '',
+    version: 2,
+    official: officialBuckets(raw.official),
     miniAppId: typeof raw.miniAppId === 'string' ? raw.miniAppId : '',
-    ...(raw.users !== undefined && validUsers(raw.users) ? { users: raw.users } : {}),
-    articles: recordOf(raw.articles, articleList),
     visits: recordOf(raw.visits, visitDay),
-    ...(raw.retain !== undefined && validRetain(raw.retain) ? { retain: raw.retain } : {}),
-    ...(raw.pages !== undefined && validPages(raw.pages) ? { pages: raw.pages } : {}),
+    ...(validRetain(raw.retain) ? { retain: raw.retain } : {}),
+    ...(validPages(raw.pages) ? { pages: raw.pages } : {}),
   }
 }
 
@@ -87,6 +91,8 @@ export async function collectBoard(options: {
   http: WxHttp
   now: Date
   refresh: boolean
+  /** Selects one official bucket. Omitted, the bucket key is the AppID. */
+  accountId?: string
   official?: WxCredentials
   mini?: WxCredentials
   works: readonly Work[]
@@ -209,44 +215,48 @@ export function mergeArticles(days: readonly BoardArticle[][]): BoardArticle[] {
 }
 
 function officialSlice(
-  options: { http: WxHttp; refresh: boolean; official?: WxCredentials; works: readonly Work[] },
+  options: { http: WxHttp; refresh: boolean; accountId?: string; official?: WxCredentials; works: readonly Work[] },
   cache: BoardCache,
   dates: readonly string[],
   begin: string,
   end: string,
 ): Promise<OfficialSlice> {
-  const drafts = draftFacts(options.works)
+  const drafts = draftFacts(options.works, options.accountId)
   if (options.official === undefined) {
     return Promise.resolve({ status: 'unconfigured', reason: 'unconfigured', newUser: 0, cancelUser: 0, cumulateUser: 0, articles: [], ...drafts })
   }
-  const appId = options.official.appId
-  if (cache.officialAppId !== appId) {
-    cache.officialAppId = appId
-    cache.users = undefined
-    cache.articles = {}
-  }
-  return pullOfficial(options.http, options.official, cache, dates, begin, end, options.refresh, drafts)
+  const key = options.accountId ?? options.official.appId
+  const bucket = bucketFor(cache, key, options.official.appId)
+  return pullOfficial(options.http, options.official, bucket, dates, begin, end, options.refresh, drafts)
+}
+
+function bucketFor(cache: BoardCache, key: string, appId: string): OfficialBucket {
+  const current = cache.official[key]
+  if (current !== undefined && current.appId === appId) return current
+  const fresh: OfficialBucket = { appId, articles: {} }
+  cache.official[key] = fresh
+  return fresh
 }
 
 async function pullOfficial(
   http: WxHttp,
   credentials: WxCredentials,
-  cache: BoardCache,
+  bucket: OfficialBucket,
   dates: readonly string[],
   begin: string,
   end: string,
   refresh: boolean,
   drafts: { draftCount: number; draftIds: string[] },
 ): Promise<OfficialSlice> {
-  const cachedUsers = !refresh && cache.users?.begin === begin && cache.users.end === end ? cache.users : undefined
-  const articlesReady = !refresh && dates.every(date => cache.articles[date] !== undefined)
+  const cachedUsers = !refresh && bucket.users?.begin === begin && bucket.users.end === end ? bucket.users : undefined
+  const articlesReady = !refresh && dates.every(date => bucket.articles[date] !== undefined)
   if (cachedUsers !== undefined && articlesReady) {
     return {
       status: 'ok',
       newUser: cachedUsers.newUser,
       cancelUser: cachedUsers.cancelUser,
       cumulateUser: cachedUsers.cumulateUser,
-      articles: mergeArticles(dates.map(date => cache.articles[date] ?? [])),
+      articles: mergeArticles(dates.map(date => bucket.articles[date] ?? [])),
       ...drafts,
     }
   }
@@ -265,11 +275,11 @@ async function pullOfficial(
     const total = readCumulate(cumulate.value)
     if (total === undefined) return deniedOfficial({ ok: false, code: 'network' }, drafts)
     users = { begin, end, newUser: read.newUser, cancelUser: read.cancelUser, cumulateUser: total }
-    cache.users = users
+    bucket.users = users
   }
   const articlesByDay: BoardArticle[][] = []
   for (const date of dates) {
-    const hit = !refresh ? cache.articles[date] : undefined
+    const hit = !refresh ? bucket.articles[date] : undefined
     if (hit !== undefined) {
       articlesByDay.push(hit)
       continue
@@ -278,7 +288,7 @@ async function pullOfficial(
     if (!summary.ok) return deniedOfficial(summary, drafts)
     const articles = readArticles(summary.value)
     if (articles === undefined) return deniedOfficial({ ok: false, code: 'network' }, drafts)
-    cache.articles[date] = articles
+    bucket.articles[date] = articles
     articlesByDay.push(articles)
   }
   return {
@@ -383,14 +393,14 @@ function visitReport(
   }
 }
 
-function draftFacts(works: readonly Work[]): { draftCount: number; draftIds: string[] } {
-  const draftIds = works
-    .filter(work => work.channel === 'wx' && work.receipt !== undefined)
-    .map(work => work.receipt?.draftId ?? '')
-    .filter(id => id.length > 0)
-    .slice(0, DRAFT_LIMIT)
-  const draftCount = works.filter(work => work.channel === 'wx' && work.receipt !== undefined).length
-  return { draftCount, draftIds }
+function draftFacts(works: readonly Work[], accountId?: string): { draftCount: number; draftIds: string[] } {
+  const matched = works.filter(work => (
+    work.channel === 'wx'
+    && work.receipt !== undefined
+    && (accountId === undefined || work.accountId === accountId)
+  ))
+  const draftIds = matched.map(work => work.receipt?.draftId ?? '').filter(id => id.length > 0).slice(0, DRAFT_LIMIT)
+  return { draftCount: matched.length, draftIds }
 }
 
 async function post(http: WxHttp, token: string, url: string, body: unknown): Promise<Pull<unknown>> {
@@ -484,16 +494,54 @@ function weighted(days: readonly VisitDay[], pick: (day: VisitDay) => number, we
 }
 
 function cloneCache(cache: BoardCache): BoardCache {
+  const official: Record<string, OfficialBucket> = {}
+  for (const [key, bucket] of Object.entries(cache.official)) {
+    official[key] = {
+      appId: bucket.appId,
+      ...(bucket.users !== undefined ? { users: { ...bucket.users } } : {}),
+      articles: Object.fromEntries(Object.entries(bucket.articles).map(([date, list]) => [date, list.map(item => ({ ...item }))])),
+    }
+  }
   return {
-    version: 1,
-    officialAppId: cache.officialAppId,
+    version: 2,
+    official,
     miniAppId: cache.miniAppId,
-    ...(cache.users !== undefined ? { users: { ...cache.users } } : {}),
-    articles: Object.fromEntries(Object.entries(cache.articles).map(([date, list]) => [date, list.map(item => ({ ...item }))])),
     visits: Object.fromEntries(Object.entries(cache.visits).map(([date, day]) => [date, { ...day }])),
     ...(cache.retain !== undefined ? { retain: { ...cache.retain } } : {}),
     ...(cache.pages !== undefined ? { pages: { date: cache.pages.date, list: cache.pages.list.map(item => ({ ...item })) } } : {}),
   }
+}
+
+function cacheFromLegacy(raw: Record<string, unknown>): BoardCache {
+  const appId = typeof raw.officialAppId === 'string' ? raw.officialAppId : ''
+  const articles = recordOf(raw.articles, articleList)
+  const users = validUsers(raw.users) ? raw.users : undefined
+  const official: Record<string, OfficialBucket> = {}
+  if (appId.length > 0) official[appId] = { appId, ...(users !== undefined ? { users } : {}), articles }
+  return {
+    version: 2,
+    official,
+    miniAppId: typeof raw.miniAppId === 'string' ? raw.miniAppId : '',
+    visits: recordOf(raw.visits, visitDay),
+    ...(validRetain(raw.retain) ? { retain: raw.retain } : {}),
+    ...(validPages(raw.pages) ? { pages: raw.pages } : {}),
+  }
+}
+
+function officialBuckets(value: unknown): Record<string, OfficialBucket> {
+  const record = asRecord(value)
+  if (record === undefined) return {}
+  const official: Record<string, OfficialBucket> = {}
+  for (const [key, item] of Object.entries(record)) {
+    const bucket = asRecord(item)
+    if (bucket === undefined || typeof bucket.appId !== 'string' || bucket.appId.length === 0) continue
+    official[key] = {
+      appId: bucket.appId,
+      ...(validUsers(bucket.users) ? { users: bucket.users } : {}),
+      articles: recordOf(bucket.articles, articleList),
+    }
+  }
+  return official
 }
 
 function num(value: unknown): number {
@@ -505,7 +553,7 @@ function asRecord(value: unknown): Record<string, unknown> | undefined {
   return value as Record<string, unknown>
 }
 
-function validUsers(value: unknown): value is NonNullable<BoardCache['users']> {
+function validUsers(value: unknown): value is NonNullable<OfficialBucket['users']> {
   const record = asRecord(value)
   return record !== undefined
     && typeof record.begin === 'string'

@@ -11,6 +11,8 @@ import { type WxDraftSettings } from './settings.js';
 export interface WxVault {
     read(): Promise<WxCredentials | undefined>;
     write(credentials: WxCredentials): Promise<void>;
+    /** Drop the stored pair. The other channel's pair stays. */
+    clear?(): Promise<void>;
 }
 export interface WxWorks {
     read(id: string): Promise<Work>;
@@ -25,8 +27,41 @@ export interface WxCache {
     read(): Promise<unknown>;
     write(value: unknown): Promise<void>;
 }
+export interface WxAccountView {
+    id: string;
+    label: string;
+    appId: string;
+    workCount: number;
+    settings: WxDraftSettings;
+}
+export interface WxAccountDirectory {
+    list(): Promise<WxAccountView[]>;
+    read(accountId: string): Promise<WxCredentials | undefined>;
+    clearSecret(accountId: string): Promise<void>;
+    create(label: string, credentials: WxCredentials): Promise<{
+        ok: true;
+        id: string;
+    } | {
+        ok: false;
+        reason: 'duplicate' | 'label';
+    }>;
+    update(accountId: string, patch: {
+        label?: string;
+        appId?: string;
+        appSecret?: string;
+        settings?: Record<string, unknown>;
+    }): Promise<{
+        ok: true;
+    } | {
+        ok: false;
+        reason: 'missing' | 'label' | 'duplicate' | 'source-url';
+    }>;
+    remove(accountId: string): Promise<'ok' | 'missing' | 'has-works'>;
+}
 export interface WxDeps {
     vault?: WxVault;
+    /** Present when this profile stores more than one official account. */
+    accounts?: WxAccountDirectory;
     /** Mini-program AppID and AppSecret. The board is the only caller. */
     mpVault?: WxVault;
     settings?: WxSettingsStore;
@@ -36,6 +71,8 @@ export interface WxDeps {
     search?: (query: string) => Promise<WebHit[]>;
     open?: (url: string) => Promise<string | undefined>;
     now?: () => string;
+    /** How long a token probe may run before the saved account is reported as offline. */
+    probeTimeoutMs?: number;
 }
 export declare function createWxAdapter(deps?: WxDeps): ChannelAdapter;
 export declare const wxAdapter: ChannelAdapter;

@@ -2,24 +2,19 @@
 
 import { createWxAdapter } from '../channels/wx/adapter.js'
 import type { ChannelAdapter } from '../shared/adapter.js'
-import { readWxCredentials, readWxMpCredentials, writeWxCredentials, writeWxMpCredentials } from './secrets.js'
+import { clearWxMpCredentials, readWxMpCredentials, writeWxMpCredentials } from './secrets.js'
 import { listWorks, readWork, saveWork, type WorkStore } from './store.js'
-import { readBoardCache, readWxSettings, writeBoardCache, writeWxSettings } from './wx-files.js'
+import { readBoardCache, writeBoardCache } from './wx-files.js'
+import { accountDirectoryFor } from './wx-directory.js'
 
 export function wxAdapterFor(profileDir: string | undefined, store: WorkStore): ChannelAdapter {
   return createWxAdapter({
     ...(profileDir === undefined ? {} : {
-      vault: {
-        read: () => readWxCredentials(profileDir),
-        write: credentials => writeWxCredentials(profileDir, credentials),
-      },
+      accounts: accountDirectoryFor(profileDir, store.worksDir),
       mpVault: {
         read: () => readWxMpCredentials(profileDir),
         write: credentials => writeWxMpCredentials(profileDir, credentials),
-      },
-      settings: {
-        read: () => readWxSettings(profileDir),
-        write: settings => writeWxSettings(profileDir, settings),
+        clear: () => clearWxMpCredentials(profileDir),
       },
       cache: {
         read: () => readBoardCache(profileDir),

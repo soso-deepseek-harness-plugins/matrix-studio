@@ -44,7 +44,9 @@ export async function apply(ctx: Context): Promise<void> {
   ctx.inject(['remote.studio'], (studioCtx) => {
     const api: StudioApi = {
       listWorks: () => unwrap(studioCtx.remote.studio.listWorks()),
-      createWork: (channel: ChannelId) => unwrap<Work>(studioCtx.remote.studio.createWork(channel)),
+      createWork: (channel: ChannelId, accountId?: string) => (
+        unwrap<Work>(studioCtx.remote.studio.createWork(channel, accountId ?? ''))
+      ),
       ensureSession: (workId: string) => unwrap<Work>(studioCtx.remote.studio.ensureSession(workId)),
       addEvidence: (workId: string, evidence: Evidence) => (
         unwrap<Work>(studioCtx.remote.studio.addEvidence(workId, evidence))

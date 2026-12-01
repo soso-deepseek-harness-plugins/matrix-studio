@@ -13,7 +13,7 @@ export declare class WorkStore {
     readonly worksDir: string | undefined;
     constructor(worksDir: string | undefined);
     list(): Promise<WorkList>;
-    create(channel: ChannelId): Promise<Work>;
+    create(channel: ChannelId, accountId?: string): Promise<Work>;
     /**
      * Keep a source on the work. Block text and revision numbers stay as they were.
      */

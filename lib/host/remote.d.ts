@@ -15,7 +15,9 @@ export declare class StudioRemote extends TypertRemoteService {
     readonly patchToolRegistered: boolean;
     constructor(ctx: Context, config?: unknown);
     listWorks(): Promise<WorkList>;
-    createWork(channel: string): Promise<Work>;
+    createWork(channel: string, accountId?: string): Promise<Work>;
+    /** Migrate a version 1 official-account pair before the roster is read. */
+    private prepareAccounts;
     /**
      * Bind a session onto a work that was saved before binding existed.
      * A work that already has an id is returned unchanged, so a restart does not mint a replacement log.

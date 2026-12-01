@@ -5,7 +5,7 @@
  * Config is page state, not work state.
  */
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
-import type { AdapterFailure, AdapterOutcome } from '../shared/adapter.js'
+import type { AdapterFailure, AdapterOutcome, WxAccountSummary } from '../shared/adapter.js'
 import { domains, pagesFor, type ChannelId, type Domain, type DomainId, type PageId } from '../shared/domain.js'
 import type { AcceptOutcome } from '../shared/patch.js'
 import { WORK_TITLE_MAX, type Patch, type Work, type WorkStatus } from '../shared/work.js'
@@ -17,6 +17,8 @@ import { StudioIcon } from './Icon.js'
 import { layoutForWidth, type StudioLayout } from './layout.js'
 import type { StudioKey } from './locales.js'
 import { ensureStyles } from './styles.js'
+import { readStudioView, writeStudioView, type StudioSpace as Space, type StudioView } from './view-state.js'
+import { durableWxConfig, readWxConfigView, writeWxConfigView } from './wx-config-state.js'
 
 type Translate = (key: StudioKey, params?: Record<string, unknown>) => string
 
@@ -90,14 +92,6 @@ function withItem<T>(list: readonly T[], item: T): readonly T[] {
   return list.includes(item) ? list : [...list, item]
 }
 
-/** Where the workspace is. A channel node carries a page; a stage node does not. */
-interface Space {
-  domain: DomainId
-  channel?: ChannelId
-  stage?: string
-  page?: PageId
-}
-
 export interface StudioProps {
   t: Translate
   api: StudioApi
@@ -125,31 +119,45 @@ export function Studio({ t, api, host, width }: StudioProps): ReactNode {
   const rootRef = useRef<HTMLDivElement>(null)
   const measured = useWidth(rootRef, width)
   const layout: StudioLayout = layoutForWidth(width ?? measured)
-  /** Where the workspace is. `space` is the one node the workspace shows. */
-  const [space, setSpace] = useState<Space>({ domain: 'media', channel: 'xhs', page: 'create' })
+  /**
+   * First visit opens 多媒体运营 / 公众号 / 创作, with that branch expanded.
+   * A later visit resumes the catalog, page, filter, and open work.
+   */
+  const [restored] = useState<StudioView>(() => readStudioView())
+  const [space, setSpace] = useState<Space>(restored.space)
   /** Expanded nodes. Domains and channels open independently; opening one leaves the others alone. */
-  const [openDomains, setOpenDomains] = useState<readonly DomainId[]>(['media'])
-  const [openChannels, setOpenChannels] = useState<readonly ChannelId[]>(['xhs'])
+  const [openDomains, setOpenDomains] = useState<readonly DomainId[]>(restored.openDomains)
+  const [openChannels, setOpenChannels] = useState<readonly ChannelId[]>(restored.openChannels)
   /** The page each channel was last left on. A channel not opened yet starts on 创作. */
-  const [lastPage, setLastPage] = useState<Partial<Record<ChannelId, PageId>>>({})
+  const [lastPage, setLastPage] = useState<Partial<Record<ChannelId, PageId>>>(restored.lastPage)
   /** Whether the creation canvas replaces the work table. Never written onto a work. */
-  const [canvasOpen, setCanvasOpen] = useState(false)
-  const [statusFilter, setStatusFilter] = useState<WorkStatus | undefined>(undefined)
+  const [canvasOpen, setCanvasOpen] = useState(restored.canvasOpen)
+  const [statusFilter, setStatusFilter] = useState<WorkStatus | undefined>(restored.statusFilter)
   const [works, setWorks] = useState<Work[]>([])
   const [errors, setErrors] = useState<{ id: string; message: string }[]>([])
   const [loading, setLoading] = useState(true)
-  const [selectedId, setSelectedId] = useState<string | undefined>(undefined)
+  const [selectedId, setSelectedId] = useState<string | undefined>(restored.selectedId)
   const [notice, setNotice] = useState<string | undefined>(undefined)
   const [editingId, setEditingId] = useState<string | undefined>(undefined)
   const [draftTitle, setDraftTitle] = useState('')
   const [confirmId, setConfirmId] = useState<string | undefined>(undefined)
+  const [wxAccountId, setWxAccountId] = useState<string | undefined>(restored.wxAccountId)
+  const [wxAccounts, setWxAccounts] = useState<readonly WxAccountSummary[] | undefined>(undefined)
+  const [accountMenu, setAccountMenu] = useState(false)
+  const [addingAccount, setAddingAccount] = useState(false)
   const busy = useRef(false)
   const domain = domains.find(item => item.id === space.domain)
   const channel = space.channel
   const page = channel === undefined ? undefined : space.page
-  const visible = channel === undefined ? [] : works.filter(work => work.channel === channel)
+  const rosterReady = wxAccounts !== undefined
+  const visible = channel === undefined ? [] : works.filter(work => {
+    if (work.channel !== channel) return false
+    if (channel === 'wx' && rosterReady && wxAccountId !== undefined) return work.accountId === wxAccountId
+    return true
+  })
   const selected = visible.find(work => work.id === selectedId)
   const listed = statusFilter === undefined ? visible : visible.filter(work => work.status === statusFilter)
+  const restoringCanvas = canvasOpen && page === 'create' && selected === undefined && selectedId !== undefined && loading
   const canvas = canvasOpen && page === 'create' && selected !== undefined
   const unboundId = canvas && selected !== undefined && selected.sessionId === undefined
     ? selected.id
@@ -185,14 +193,75 @@ export function Studio({ t, api, host, width }: StudioProps): ReactNode {
     return () => { cancel = true }
   }, [api, t])
 
+  useEffect(() => {
+    writeStudioView({
+      space,
+      openDomains,
+      openChannels,
+      lastPage,
+      canvasOpen,
+      ...(selectedId !== undefined ? { selectedId } : {}),
+      ...(statusFilter !== undefined ? { statusFilter } : {}),
+      ...(wxAccountId !== undefined ? { wxAccountId } : {}),
+    })
+  }, [space, openDomains, openChannels, lastPage, canvasOpen, selectedId, statusFilter, wxAccountId])
+
+  useEffect(() => {
+    if (channel !== 'wx') return undefined
+    let cancel = false
+    const payload = wxAccountId !== undefined ? JSON.stringify({ accountId: wxAccountId }) : ''
+    void api.callAdapter('wx', 'loginStatus', payload).then(result => {
+      if (cancel || result.accounts === undefined) return
+      setWxAccounts(result.accounts)
+      const known = result.accountId !== undefined && result.accounts.some(item => item.id === result.accountId)
+        ? result.accountId
+        : result.accounts[0]?.id
+      setWxAccountId(current => {
+        if (current !== undefined && result.accounts?.some(item => item.id === current)) return current
+        return known
+      })
+    }, () => undefined)
+    return () => { cancel = true }
+  }, [api, channel, wxAccountId])
+
+  useEffect(() => {
+    if (loading || selectedId === undefined) return
+    if (works.some(work => work.id === selectedId)) return
+    setSelectedId(undefined)
+    setCanvasOpen(false)
+  }, [loading, works, selectedId])
+
   if (domain === undefined) return null
   const activeDomain = domain
 
+  function applyRoster(result: AdapterOutcome): void {
+    if (result.accounts === undefined) return
+    const accounts = result.accounts
+    setWxAccounts(accounts)
+    setWxAccountId(current => {
+      if (accounts.length === 0) return undefined
+      if (result.accountId !== undefined && accounts.some(item => item.id === result.accountId)) return result.accountId
+      if (current !== undefined && accounts.some(item => item.id === current)) return current
+      return accounts[0]?.id
+    })
+  }
+
+  function chooseAccount(id: string): void {
+    setAccountMenu(false)
+    setWxAccountId(id)
+    const open = works.find(work => work.id === selectedId)
+    if (open !== undefined && open.accountId !== undefined && open.accountId !== id) setCanvasOpen(false)
+  }
+
   async function create(): Promise<void> {
     if (!activeDomain.enabled || channel === undefined) return
+    if (channel === 'wx' && rosterReady && wxAccounts.length === 0) {
+      setAddingAccount(true)
+      return
+    }
     setNotice(undefined)
     try {
-      const work = await api.createWork(channel)
+      const work = await api.createWork(channel, channel === 'wx' ? wxAccountId : undefined)
       setWorks(current => [...current, work])
       setSelectedId(work.id)
       setEditingId(undefined)
@@ -402,12 +471,32 @@ export function Studio({ t, api, host, width }: StudioProps): ReactNode {
             t={t}
             path={path}
             page={page}
-            canvas={canvas}
+            canvas={canvas || restoringCanvas}
             enabled={activeDomain.enabled && channel !== undefined}
             onBack={closeCanvas}
             onCreate={() => { void create() }}
+            createLabel={channel === 'wx' && rosterReady && wxAccounts.length === 0 ? t('addAccount') : undefined}
+            accounts={channel === 'wx' ? wxAccounts : undefined}
+            accountId={wxAccountId}
+            menuOpen={accountMenu}
+            onToggleMenu={() => { setAccountMenu(open => !open) }}
+            onAccount={chooseAccount}
+            onAddAccount={() => { setAccountMenu(false); setAddingAccount(true) }}
+            offerAdd={channel === 'wx' && rosterReady && wxAccounts.length === 0 && (page !== 'create' || canvas || restoringCanvas)}
           />
-          {activeDomain.enabled ? (
+          {addingAccount ? (
+            <AddAccountDialog
+              t={t}
+              api={api}
+              onClose={() => { setAddingAccount(false) }}
+              onCreated={id => { setAddingAccount(false); chooseAccount(id) }}
+            />
+          ) : null}
+          {restoringCanvas ? (
+            <section className="matrix-studio-page" data-page="create" data-restoring="canvas">
+              <p className="matrix-studio-muted">{t('loading')}</p>
+            </section>
+          ) : activeDomain.enabled ? (
             <EnabledDomain
               t={t}
               api={api}
@@ -428,6 +517,10 @@ export function Studio({ t, api, host, width }: StudioProps): ReactNode {
               onAccept={acceptBlock}
               onReplace={replaceWork}
               controls={workControls}
+              account={channel === 'wx' ? wxAccounts?.find(item => item.id === wxAccountId) : undefined}
+              accounts={channel === 'wx' ? wxAccounts : undefined}
+              onRoster={applyRoster}
+              emptyAccount={channel === 'wx' && rosterReady ? (wxAccounts.length === 0 ? 'roster' : 'account') : undefined}
             />
           ) : (
             <section className="matrix-studio-soon" data-domain-state="soon">
@@ -613,7 +706,7 @@ function Caret({
 }
 
 function WorkspaceHeader({
-  t, path, page, canvas, enabled, onBack, onCreate,
+  t, path, page, canvas, enabled, onBack, onCreate, createLabel, accounts, accountId, menuOpen, onToggleMenu, onAccount, onAddAccount, offerAdd,
 }: {
   t: Translate
   path: string[]
@@ -622,6 +715,14 @@ function WorkspaceHeader({
   enabled: boolean
   onBack: () => void
   onCreate: () => void
+  createLabel?: string
+  accounts?: readonly WxAccountSummary[]
+  accountId?: string
+  menuOpen: boolean
+  onToggleMenu: () => void
+  onAccount: (id: string) => void
+  onAddAccount: () => void
+  offerAdd: boolean
 }): ReactNode {
   const title = path[path.length - 1] ?? ''
   const crumbs = path.slice(0, -1)
@@ -634,26 +735,144 @@ function WorkspaceHeader({
           </button>
         ) : null}
         <p className="matrix-studio-path" data-path={path.join(' / ')}>
+          <span className="matrix-studio-title">{title}</span>
           {crumbs.length > 0 ? (
             <span className="matrix-studio-crumb">
-              {crumbs.map((part, index) => (
-                <span key={`${part}-${index}`}>
-                  {index > 0 ? <span className="matrix-studio-slash" aria-hidden="true"> / </span> : null}
-                  {part}
-                </span>
-              ))}
+              {crumbs.flatMap((part, index) => {
+                const item = (
+                  <span key={`${part}-${index}`} className={index === crumbs.length - 1 ? 'matrix-studio-crumb-here' : undefined}>
+                    {part}
+                  </span>
+                )
+                if (index === 0) return [item]
+                return [
+                  <span key={`sep-${part}-${index}`} className="matrix-studio-slash" aria-hidden="true">›</span>,
+                  item,
+                ]
+              })}
             </span>
           ) : null}
-          <span className="matrix-studio-title">{title}</span>
         </p>
       </div>
+      {accounts !== undefined && accounts.length > 0 ? (
+        <AccountSwitcher
+          t={t}
+          accounts={accounts}
+          accountId={accountId}
+          open={menuOpen}
+          onToggle={onToggleMenu}
+          onAccount={onAccount}
+          onAdd={onAddAccount}
+        />
+      ) : null}
+      {offerAdd ? (
+        <button type="button" className="matrix-studio-primary" data-action="add-account" onClick={onAddAccount}>
+          {t('addAccount')}
+        </button>
+      ) : null}
       {enabled && page === 'create' && !canvas ? (
         <button type="button" className="matrix-studio-primary matrix-studio-head-new" data-action="new-work" onClick={onCreate}>
           <Glyph name="plus" />
-          {t('newWork')}
+          {createLabel ?? t('newWork')}
         </button>
       ) : null}
     </header>
+  )
+}
+
+function AccountSwitcher({
+  t, accounts, accountId, open, onToggle, onAccount, onAdd,
+}: {
+  t: Translate
+  accounts: readonly WxAccountSummary[]
+  accountId: string | undefined
+  open: boolean
+  onToggle: () => void
+  onAccount: (id: string) => void
+  onAdd: () => void
+}): ReactNode {
+  const current = accounts.find(item => item.id === accountId) ?? accounts[0]
+  return (
+    <div className="matrix-studio-accounts" data-account-switch="">
+      <button type="button" aria-expanded={open} aria-label={t('accountMenu')} data-action="account-menu" onClick={onToggle}>
+        {current?.label} {current?.appIdMask}
+      </button>
+      {open ? (
+        <div className="matrix-studio-account-menu" role="menu">
+          {accounts.map(item => (
+            <button
+              key={item.id}
+              type="button"
+              role="menuitem"
+              data-account-id={item.id}
+              aria-current={item.id === current?.id ? 'true' : undefined}
+              onClick={() => { onAccount(item.id) }}
+            >
+              {item.label} {item.appIdMask}
+            </button>
+          ))}
+          <button type="button" data-action="add-account" onClick={onAdd}>{t('addAccount')}</button>
+        </div>
+      ) : null}
+    </div>
+  )
+}
+
+function AddAccountDialog({
+  t, api, onClose, onCreated,
+}: {
+  t: Translate
+  api: StudioApi
+  onClose: () => void
+  onCreated: (id: string) => void
+}): ReactNode {
+  const [label, setLabel] = useState('')
+  const [appId, setAppId] = useState('')
+  const [appSecret, setAppSecret] = useState('')
+  const [reason, setReason] = useState<string | undefined>(undefined)
+  const [busy, setBusy] = useState(false)
+  async function submit(event: FormEvent): Promise<void> {
+    event.preventDefault()
+    if (busy) return
+    setBusy(true)
+    try {
+      const result = await api.callAdapter('wx', 'startLogin', JSON.stringify({
+        op: 'create',
+        label,
+        appId,
+        appSecret,
+      }))
+      if (result.reason === 'duplicate' || result.reason === 'unconfigured' || result.accountId === undefined) {
+        setReason(result.reason ?? 'unconfigured')
+        return
+      }
+      onCreated(result.accountId)
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <form className="matrix-studio-dialog" data-dialog="add-account" onSubmit={event => { void submit(event) }}>
+      <p className="matrix-studio-dialog-title">{t('addAccount')}</p>
+      {reason === 'duplicate' ? <p data-probe="duplicate">{t('duplicateAppId')}</p> : null}
+      {reason !== undefined && reason !== 'duplicate' ? <p data-probe={reason}>{probeCopy(t, { status: 'denied', reason })}</p> : null}
+      <label>
+        <span>{t('accountName')}</span>
+        <input aria-label={t('accountName')} autoComplete="off" value={label} onChange={event => { setLabel(event.target.value) }} />
+      </label>
+      <label>
+        <span>{t('appId')}</span>
+        <input aria-label={t('appId')} autoComplete="off" spellCheck={false} value={appId} onChange={event => { setAppId(event.target.value) }} />
+      </label>
+      <label>
+        <span>{t('appSecret')}</span>
+        <input aria-label={t('appSecret')} type="password" autoComplete="off" value={appSecret} onChange={event => { setAppSecret(event.target.value) }} />
+      </label>
+      <div className="matrix-studio-field-actions">
+        <button type="button" onClick={onClose}>{t('cancelEdit')}</button>
+        <button type="submit" className="matrix-studio-primary" disabled={busy}>{t('addAccount')}</button>
+      </div>
+    </form>
   )
 }
 
@@ -690,6 +909,10 @@ interface EnabledProps {
   onAccept: (workId: string, patch: Patch) => Promise<AcceptOutcome>
   onReplace: (work: Work) => void
   controls: WorkControls
+  account: WxAccountSummary | undefined
+  accounts: readonly WxAccountSummary[] | undefined
+  onRoster: (result: AdapterOutcome) => void
+  emptyAccount: 'roster' | 'account' | undefined
 }
 
 /**
@@ -713,6 +936,7 @@ function EnabledDomain(props: EnabledProps): ReactNode {
         onOpen={props.onOpen}
         onStatus={props.onStatus}
         controls={props.controls}
+        emptyAccount={props.emptyAccount}
       />
     )
   }
@@ -727,12 +951,15 @@ function EnabledDomain(props: EnabledProps): ReactNode {
       onAccept={props.onAccept}
       onPage={props.onPage}
       onReplace={props.onReplace}
+      wxAccount={props.account}
+      accounts={props.accounts}
+      onRoster={props.onRoster}
     />
   )
 }
 
 function WorkBoard({
-  t, works, counts, statusFilter, selectedId, loading, errors, notice, onOpen, onStatus, controls,
+  t, works, counts, statusFilter, selectedId, loading, errors, notice, onOpen, onStatus, controls, emptyAccount,
 }: {
   t: Translate
   works: Work[]
@@ -745,7 +972,15 @@ function WorkBoard({
   onOpen: (id: string) => void
   onStatus: (status: WorkStatus) => void
   controls: WorkControls
+  emptyAccount?: 'roster' | 'account'
 }): ReactNode {
+  const emptyTitle = statusFilter !== undefined
+    ? t('emptyStatus')
+    : emptyAccount === 'roster'
+      ? t('addAccountFirst')
+      : emptyAccount === 'account'
+        ? t('thisAccountEmpty')
+        : t('emptyWorks')
   return (
     <section className="matrix-studio-page matrix-studio-board" data-page="create" data-board="works">
       <div className="matrix-studio-counts-cards" role="group" aria-label={t('statusFilter')}>
@@ -778,7 +1013,7 @@ function WorkBoard({
         <div className="matrix-studio-empty">
           <span className="matrix-studio-empty-mark" aria-hidden="true"><Glyph name="file" size={20} /></span>
           <p className="matrix-studio-muted" data-empty="works">
-            {statusFilter === undefined ? t('emptyWorks') : t('emptyStatus')}
+            {emptyTitle}
           </p>
           <p className="matrix-studio-hint">{statusFilter === undefined ? t('emptyWorksHint') : t('emptyStatusHint')}</p>
         </div>
@@ -810,7 +1045,7 @@ function WorkBoard({
 }
 
 function PageBody({
-  t, api, channel, page, selected, controls, onAccept, onPage, onReplace,
+  t, api, channel, page, selected, controls, onAccept, onPage, onReplace, wxAccount, accounts, onRoster,
 }: {
   t: Translate
   api: StudioApi
@@ -821,6 +1056,9 @@ function PageBody({
   onAccept: (workId: string, patch: Patch) => Promise<AcceptOutcome>
   onPage: (page: PageId) => void
   onReplace: (work: Work) => void
+  wxAccount: WxAccountSummary | undefined
+  accounts: readonly WxAccountSummary[] | undefined
+  onRoster: (result: AdapterOutcome) => void
 }): ReactNode {
   const [account, setAccount] = useState<AdapterOutcome | undefined>(undefined)
   const [publishNotice, setPublishNotice] = useState<string | undefined>(undefined)
@@ -829,22 +1067,34 @@ function PageBody({
     if (page !== 'create') return undefined
     let cancel = false
     setAccount(undefined)
-    void api.callAdapter(channel, 'loginStatus').then(result => {
+    const payload = wxAccount !== undefined ? JSON.stringify({ accountId: wxAccount.id }) : ''
+    void api.callAdapter(channel, 'loginStatus', payload).then(result => {
       if (!cancel) setAccount(result)
     })
     return () => { cancel = true }
-  }, [api, channel, page])
+  }, [api, channel, page, wxAccount])
 
   function rememberLogin(result: AdapterOutcome): void {
     setAccount(result)
+    onRoster(result)
     if (result.loggedIn === true) setPublishFailure(undefined)
   }
 
   if (page === 'config') {
-    return <ConfigPage t={t} api={api} channel={channel} onLogin={rememberLogin} />
+    return (
+      <ConfigPage
+        t={t}
+        api={api}
+        channel={channel}
+        onLogin={rememberLogin}
+        activeAccountId={wxAccount?.id}
+        activeLabel={wxAccount?.label}
+        workCount={wxAccount?.workCount}
+      />
+    )
   }
   if (page === 'board') {
-    return <BoardPage t={t} api={api} />
+    return <BoardPage t={t} api={api} accountId={wxAccount?.id} accountLabel={wxAccount?.label} />
   }
   return (
     <CreatePage
@@ -857,6 +1107,7 @@ function PageBody({
       publishNotice={publishNotice}
       publishFailure={publishFailure}
       onAccept={onAccept}
+      accountLabel={accounts?.find(item => item.id === selected?.accountId)?.label}
       onOpenConfig={() => { onPage('config') }}
       onDeliver={async (phase) => {
         if (selected === undefined || channel !== 'xhs') return
@@ -979,12 +1230,15 @@ function WorkActions({ t, work, controls }: { t: Translate; work: Work; controls
 }
 
 function ConfigPage({
-  t, api, channel, onLogin,
+  t, api, channel, onLogin, activeAccountId, activeLabel, workCount,
 }: {
   t: Translate
   api: StudioApi
   channel: ChannelId
   onLogin: (result: AdapterOutcome) => void
+  activeAccountId?: string
+  activeLabel?: string
+  workCount?: number
 }): ReactNode {
   const [install, setInstall] = useState<AdapterOutcome | undefined>(undefined)
   const [login, setLogin] = useState<AdapterOutcome | undefined>(undefined)
@@ -1028,7 +1282,16 @@ function ConfigPage({
   }, [api, channel])
 
   if (channel === 'wx') {
-    return <WxConfigPage t={t} api={api} onLogin={onLogin} />
+    return (
+      <WxConfigPage
+        t={t}
+        api={api}
+        onLogin={onLogin}
+        activeAccountId={activeAccountId}
+        activeLabel={activeLabel}
+        workCount={workCount ?? 0}
+      />
+    )
   }
 
   const connected = channel === 'xhs' && install !== undefined && login !== undefined
@@ -1179,23 +1442,35 @@ function ConfigPage({
 }
 
 function WxConfigPage({
-  t, api, onLogin,
+  t, api, onLogin, activeAccountId, activeLabel, workCount,
 }: {
   t: Translate
   api: StudioApi
   onLogin: (result: AdapterOutcome) => void
+  activeAccountId?: string
+  activeLabel?: string
+  workCount: number
 }): ReactNode {
+  /**
+   * Paint the last saved account immediately. loginStatus then refreshes it
+   * from the profile, including after a refresh or a return to this page.
+   */
   const [appId, setAppId] = useState('')
   const [appSecret, setAppSecret] = useState('')
-  const [author, setAuthor] = useState('')
-  const [sourceUrl, setSourceUrl] = useState('')
-  const [openComment, setOpenComment] = useState(false)
-  const [fansOnly, setFansOnly] = useState(false)
+  const [label, setLabel] = useState(activeLabel ?? '')
+  const [confirmRemove, setConfirmRemove] = useState(false)
+  const [author, setAuthor] = useState(() => readWxConfigView()?.draftAuthor ?? '')
+  const [sourceUrl, setSourceUrl] = useState(() => readWxConfigView()?.draftSourceUrl ?? '')
+  const [openComment, setOpenComment] = useState(() => readWxConfigView()?.openComment === true)
+  const [fansOnly, setFansOnly] = useState(() => readWxConfigView()?.fansOnlyComment === true)
   const [mpAppId, setMpAppId] = useState('')
   const [mpAppSecret, setMpAppSecret] = useState('')
-  const [saved, setSaved] = useState<AdapterOutcome | undefined>(undefined)
+  const [clearAccount, setClearAccount] = useState(false)
+  const [clearMini, setClearMini] = useState(false)
+  const [saved, setSaved] = useState<AdapterOutcome | undefined>(() => readWxConfigView())
   const [busy, setBusy] = useState(false)
   const onLoginRef = useRef(onLogin)
+  const loadTicket = useRef(0)
   onLoginRef.current = onLogin
   function applySettings(result: AdapterOutcome): void {
     if (result.draftAuthor !== undefined) setAuthor(result.draftAuthor)
@@ -1203,49 +1478,150 @@ function WxConfigPage({
     if (result.openComment !== undefined) setOpenComment(result.openComment)
     if (result.fansOnlyComment !== undefined) setFansOnly(result.fansOnlyComment)
   }
+  function accept(result: AdapterOutcome): void {
+    if (result.status === 'unavailable' && readWxConfigView() !== undefined) return
+    setSaved(result)
+    applySettings(result)
+    writeWxConfigView(result)
+    onLoginRef.current(result)
+  }
   useEffect(() => {
+    const cached = readWxConfigView()
+    if (cached !== undefined) writeWxConfigView(cached)
+    const mine = ++loadTicket.current
     let cancel = false
-    void api.callAdapter('wx', 'loginStatus').then(result => {
-      if (cancel) return
-      setSaved(result)
-      applySettings(result)
-      onLoginRef.current(result)
-    })
+    const payload = activeAccountId !== undefined ? JSON.stringify({ accountId: activeAccountId }) : ''
+    void api.callAdapter('wx', 'loginStatus', payload).then(result => {
+      if (cancel || mine !== loadTicket.current) return
+      accept(durableWxConfig(result))
+    }, () => undefined)
     return () => { cancel = true }
-  }, [api])
+  }, [api, activeAccountId])
+  useEffect(() => { setLabel(activeLabel ?? '') }, [activeLabel])
+  function reject(reason: string): void {
+    setSaved(current => ({ ...(current ?? { status: 'denied' }), status: 'denied', loggedIn: current?.loggedIn, reason }))
+  }
+  function draftSettings(): Record<string, unknown> {
+    const settings: Record<string, unknown> = {}
+    const nextAuthor = author.trim().slice(0, 16)
+    const nextUrl = sourceUrl.trim()
+    const nextOpen = openComment
+    const nextFans = openComment && fansOnly
+    if (nextAuthor !== (saved?.draftAuthor ?? '')) settings.author = nextAuthor
+    if (nextUrl !== (saved?.draftSourceUrl ?? '')) settings.contentSourceUrl = nextUrl
+    if (nextOpen !== (saved?.openComment === true)) settings.openComment = nextOpen
+    if (nextFans !== (saved?.fansOnlyComment === true)) settings.fansOnlyComment = nextFans
+    return settings
+  }
+  function sourceUrlRejected(): boolean {
+    if (sourceUrl.trim().length > 0 && !/^https?:\/\//i.test(sourceUrl.trim())) {
+      reject('source-url')
+      return true
+    }
+    return false
+  }
+  async function send(payload: Record<string, unknown>, clear: { account: boolean; mini: boolean }): Promise<void> {
+    setBusy(true)
+    const mine = ++loadTicket.current
+    try {
+      const result = Object.keys(payload).length === 0
+        ? await api.callAdapter('wx', 'loginStatus', activeAccountId !== undefined ? JSON.stringify({ accountId: activeAccountId }) : '')
+        : await api.callAdapter('wx', 'startLogin', JSON.stringify(payload))
+      if (mine !== loadTicket.current) return
+      accept(result)
+      if (clear.account) {
+        setAppId('')
+        setAppSecret('')
+        setClearAccount(false)
+      }
+      if (clear.mini) {
+        setMpAppId('')
+        setMpAppSecret('')
+        setClearMini(false)
+      }
+      setConfirmRemove(false)
+    } finally {
+      setBusy(false)
+    }
+  }
+  /** One button for a profile whose roster has not been loaded. */
   async function save(event: FormEvent): Promise<void> {
     event.preventDefault()
-    if (busy) return
-    if (sourceUrl.trim().length > 0 && !/^https?:\/\//i.test(sourceUrl.trim())) {
-      setSaved(current => ({ ...(current ?? { status: 'denied' }), status: 'denied', loggedIn: current?.loggedIn, reason: 'source-url' }))
+    if (busy || sourceUrlRejected()) return
+    const accountValue = appId.trim()
+    const accountSecret = appSecret.trim()
+    const miniId = mpAppId.trim()
+    const miniSecret = mpAppSecret.trim()
+    const accountPair = workCount === 0 && (accountValue.length > 0) !== (accountSecret.length > 0)
+    if (accountPair || (miniId.length > 0) !== (miniSecret.length > 0)) {
+      reject('pair')
       return
     }
+    const payload: Record<string, unknown> = {}
+    const settings = draftSettings()
+    if (Object.keys(settings).length > 0) payload.settings = settings
+    if (clearAccount && accountValue.length === 0 && accountSecret.length === 0) payload.clearCredentials = true
+    else if (accountValue.length > 0 && accountSecret.length > 0 && workCount === 0) {
+      payload.appId = accountValue
+      payload.appSecret = accountSecret
+    } else if (accountSecret.length > 0 && workCount > 0) {
+      payload.appSecret = accountSecret
+    }
+    if (clearMini && miniId.length === 0 && miniSecret.length === 0) payload.clearMp = true
+    else if (miniId.length > 0 && miniSecret.length > 0) {
+      payload.mpAppId = miniId
+      payload.mpAppSecret = miniSecret
+    }
+    await send(payload, { account: true, mini: true })
+  }
+  async function saveAccount(event: FormEvent): Promise<void> {
+    event.preventDefault()
+    if (busy || activeAccountId === undefined || sourceUrlRejected()) return
+    const accountValue = appId.trim()
+    const accountSecret = appSecret.trim()
+    if (workCount === 0 && (accountValue.length > 0) !== (accountSecret.length > 0)) {
+      reject('pair')
+      return
+    }
+    const payload: Record<string, unknown> = { op: 'update', accountId: activeAccountId }
+    const settings = draftSettings()
+    if (Object.keys(settings).length > 0) payload.settings = settings
+    if (label.trim() !== (activeLabel ?? '')) payload.label = label.trim()
+    if (clearAccount && accountValue.length === 0 && accountSecret.length === 0) payload.clearCredentials = true
+    else if (accountValue.length > 0 && accountSecret.length > 0 && workCount === 0) {
+      payload.appId = accountValue
+      payload.appSecret = accountSecret
+    } else if (accountSecret.length > 0 && workCount > 0) {
+      payload.appSecret = accountSecret
+    }
+    await send(payload, { account: true, mini: false })
+  }
+  async function saveMini(): Promise<void> {
+    if (busy) return
+    const miniId = mpAppId.trim()
+    const miniSecret = mpAppSecret.trim()
+    if ((miniId.length > 0) !== (miniSecret.length > 0)) {
+      reject('pair')
+      return
+    }
+    const payload: Record<string, unknown> = { op: 'save-mini' }
+    if (activeAccountId !== undefined) payload.accountId = activeAccountId
+    if (clearMini && miniId.length === 0 && miniSecret.length === 0) payload.clearMp = true
+    else if (miniId.length > 0 && miniSecret.length > 0) {
+      payload.mpAppId = miniId
+      payload.mpAppSecret = miniSecret
+    }
+    await send(payload, { account: false, mini: true })
+  }
+  async function removeAccount(): Promise<void> {
+    if (busy || activeAccountId === undefined || workCount > 0) return
     setBusy(true)
+    const mine = ++loadTicket.current
     try {
-      const payload: Record<string, unknown> = {
-        settings: {
-          author,
-          contentSourceUrl: sourceUrl,
-          openComment,
-          fansOnlyComment: openComment && fansOnly,
-        },
-      }
-      if (appId.trim().length > 0 && appSecret.trim().length > 0) {
-        payload.appId = appId.trim()
-        payload.appSecret = appSecret.trim()
-      }
-      if (mpAppId.trim().length > 0 && mpAppSecret.trim().length > 0) {
-        payload.mpAppId = mpAppId.trim()
-        payload.mpAppSecret = mpAppSecret.trim()
-      }
-      const result = await api.callAdapter('wx', 'startLogin', JSON.stringify(payload))
-      setSaved(result)
-      applySettings(result)
-      onLogin(result)
-      setAppId('')
-      setAppSecret('')
-      setMpAppId('')
-      setMpAppSecret('')
+      const result = await api.callAdapter('wx', 'startLogin', JSON.stringify({ op: 'remove', accountId: activeAccountId }))
+      if (mine !== loadTicket.current) return
+      accept(result)
+      setConfirmRemove(false)
     } finally {
       setBusy(false)
     }
@@ -1255,7 +1631,7 @@ function WxConfigPage({
       <p className="matrix-studio-lead">{t('configLead')}</p>
       {saved !== undefined ? (
         <div className="matrix-studio-banner" data-tone={probeTone(saved)}>
-          <p data-probe={saved.reason ?? 'unconfigured'}>{probeCopy(t, saved)}</p>
+          {saved.reason !== undefined ? <p data-probe={saved.reason}>{probeCopy(t, saved)}</p> : null}
           <div className="matrix-studio-masks">
             {saved.appIdMask !== undefined ? <p data-app-id-mask={saved.appIdMask}>{t('appIdMasked', { mask: saved.appIdMask })}</p> : null}
             {saved.secretMask !== undefined ? <p data-secret-mask={saved.secretMask}>{t('secretMasked', { mask: saved.secretMask })}</p> : null}
@@ -1266,20 +1642,60 @@ function WxConfigPage({
           {saved.mpReason !== undefined ? <p data-mp-probe={saved.mpReason}>{probeCopy(t, { ...saved, reason: saved.mpReason })}</p> : null}
         </div>
       ) : null}
-      <form className="matrix-studio-fields" onSubmit={event => { void save(event) }}>
+      <form className="matrix-studio-fields" onSubmit={event => { void (activeAccountId === undefined ? save(event) : saveAccount(event)) }}>
         <fieldset>
           <legend>{t('accountSection')}</legend>
           <p className="matrix-studio-hint">{t('credentialHint')}</p>
+          {activeAccountId !== undefined ? (
+            <label>
+              <span>{t('accountName')}</span>
+              <input aria-label={t('accountName')} value={label} onChange={event => { setLabel(event.target.value) }} />
+            </label>
+          ) : null}
           <div className="matrix-studio-field-grid">
             <label>
               <span>{t('appId')}</span>
-              <input aria-label={t('appId')} autoComplete="off" spellCheck={false} placeholder={saved?.appIdMask ?? ''} value={appId} onChange={event => { setAppId(event.target.value) }} />
+              <input aria-label={t('appId')} autoComplete="off" spellCheck={false} disabled={workCount > 0} placeholder={clearAccount ? '' : saved?.appIdMask ?? ''} value={appId} onChange={event => { setClearAccount(false); setAppId(event.target.value) }} />
             </label>
             <label>
               <span>{t('appSecret')}</span>
-              <input aria-label={t('appSecret')} type="password" autoComplete="off" placeholder={saved?.secretMask ?? ''} value={appSecret} onChange={event => { setAppSecret(event.target.value) }} />
+              <input aria-label={t('appSecret')} type="password" autoComplete="off" placeholder={clearAccount ? '' : saved?.secretMask ?? ''} value={appSecret} onChange={event => { setClearAccount(false); setAppSecret(event.target.value) }} />
             </label>
           </div>
+          {saved?.appIdMask !== undefined || saved?.secretMask !== undefined ? (
+            <div className="matrix-studio-field-actions">
+              <button
+                type="button"
+                data-action="clear-credentials"
+                aria-pressed={clearAccount}
+                onClick={() => {
+                  setClearAccount(current => !current)
+                  setAppId('')
+                  setAppSecret('')
+                }}
+              >
+                {clearAccount ? t('undoClear') : t('clearCredentials')}
+              </button>
+              {clearAccount ? <p className="matrix-studio-hint" data-clear="account">{t('clearCredentialsPending')}</p> : null}
+            </div>
+          ) : null}
+          {workCount > 0 ? <p className="matrix-studio-hint" data-app-id="locked">{t('appIdLocked')}</p> : null}
+          {activeAccountId !== undefined ? (
+            <div className="matrix-studio-field-actions">
+              <button type="button" data-action="remove-account" disabled={workCount > 0 || busy} onClick={() => { setConfirmRemove(true) }}>
+                {t('removeAccount')}
+              </button>
+              {workCount > 0 ? <p data-remove="blocked">{t('removeAccountBlocked', { count: workCount })}</p> : null}
+              {confirmRemove && workCount === 0 ? (
+                <div data-confirm="remove-account">
+                  <p>{t('removeAccountConfirm')}</p>
+                  <button type="button" data-action="confirm-remove" disabled={busy} onClick={() => { void removeAccount() }}>
+                    {t('removeAccountNow')}
+                  </button>
+                </div>
+              ) : null}
+            </div>
+          ) : null}
         </fieldset>
         <fieldset>
           <legend>{t('draftDefaults')}</legend>
@@ -1312,16 +1728,40 @@ function WxConfigPage({
           <div className="matrix-studio-field-grid">
             <label>
               <span>{t('mpAppId')}</span>
-              <input aria-label={t('mpAppId')} autoComplete="off" spellCheck={false} placeholder={saved?.mpAppIdMask ?? ''} value={mpAppId} onChange={event => { setMpAppId(event.target.value) }} />
+              <input aria-label={t('mpAppId')} autoComplete="off" spellCheck={false} placeholder={clearMini ? '' : saved?.mpAppIdMask ?? ''} value={mpAppId} onChange={event => { setClearMini(false); setMpAppId(event.target.value) }} />
             </label>
             <label>
               <span>{t('mpAppSecret')}</span>
-              <input aria-label={t('mpAppSecret')} type="password" autoComplete="off" placeholder={saved?.mpSecretMask ?? ''} value={mpAppSecret} onChange={event => { setMpAppSecret(event.target.value) }} />
+              <input aria-label={t('mpAppSecret')} type="password" autoComplete="off" placeholder={clearMini ? '' : saved?.mpSecretMask ?? ''} value={mpAppSecret} onChange={event => { setClearMini(false); setMpAppSecret(event.target.value) }} />
             </label>
           </div>
+          {saved?.mpAppIdMask !== undefined || saved?.mpSecretMask !== undefined ? (
+            <div className="matrix-studio-field-actions">
+              <button
+                type="button"
+                data-action="clear-mini"
+                aria-pressed={clearMini}
+                onClick={() => {
+                  setClearMini(current => !current)
+                  setMpAppId('')
+                  setMpAppSecret('')
+                }}
+              >
+                {clearMini ? t('undoClear') : t('clearCredentials')}
+              </button>
+              {clearMini ? <p className="matrix-studio-hint" data-clear="mini">{t('clearMiniPending')}</p> : null}
+            </div>
+          ) : null}
         </fieldset>
         <div className="matrix-studio-form-bar">
-          <button type="submit" className="matrix-studio-primary" data-action="save-credentials" disabled={busy}>{t('saveCredentials')}</button>
+          {activeAccountId === undefined ? (
+            <button type="submit" className="matrix-studio-primary" data-action="save-credentials" disabled={busy}>{t('saveCredentials')}</button>
+          ) : (
+            <>
+              <button type="submit" className="matrix-studio-primary" data-action="save-account" disabled={busy}>{t('saveAccount')}</button>
+              <button type="button" data-action="save-mini" disabled={busy} onClick={() => { void saveMini() }}>{t('saveMini')}</button>
+            </>
+          )}
         </div>
       </form>
     </section>
@@ -1347,6 +1787,9 @@ function probeCopy(t: Translate, outcome: AdapterOutcome): string {
     case 'empty': return t('draftEmpty')
     case 'unconfigured': return t('probeUnconfigured')
     case 'source-url': return t('sourceUrlInvalid')
+    case 'pair': return t('credentialPair')
+    case 'duplicate': return t('duplicateAppId')
+    case 'has-works': return t('hasWorks')
     default: return outcome.status === 'ready' ? t('probeOk') : t('draftFailed')
   }
 }
@@ -1380,7 +1823,7 @@ function StatusCard({
 }
 
 function CreatePage({
-  t, api, channel, selected, controls, login, publishNotice, publishFailure, onAccept, onOpenConfig, onDeliver, onWriteDraft,
+  t, api, channel, selected, controls, login, publishNotice, publishFailure, onAccept, onOpenConfig, onDeliver, onWriteDraft, accountLabel,
 }: {
   t: Translate
   api: StudioApi
@@ -1394,6 +1837,7 @@ function CreatePage({
   onOpenConfig: () => void
   onDeliver: (phase: 'fill' | 'submit') => Promise<void>
   onWriteDraft: (cover: CoverUpload, sourceUrl: string) => Promise<void>
+  accountLabel?: string
 }): ReactNode {
   const editing = selected !== undefined && controls.editingId === selected.id
   const draft = controls.draftTitle.trim()
@@ -1442,7 +1886,7 @@ function CreatePage({
       <div className="matrix-studio-meta">
         <span className="matrix-studio-chip" data-channel={work.channel}>
           <Glyph name={CHANNEL_GLYPH[work.channel]} size={13} />
-          {t(CHANNEL_LABEL[work.channel])}
+          {accountLabel ?? t(CHANNEL_LABEL[work.channel])}
         </span>
         <span className="matrix-studio-status" data-status={work.status}>
           {t(STATUS_LABEL[work.status])}

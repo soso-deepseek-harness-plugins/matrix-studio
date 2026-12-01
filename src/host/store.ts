@@ -3,7 +3,7 @@
  * A bad file is reported and the rest of the directory is kept.
  */
 import { mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import type { ChannelId } from '../shared/domain.js'
 import { channelCreatable } from '../shared/domain.js'
 import { findSecret, SecretFieldError } from '../shared/secret.js'
@@ -15,6 +15,7 @@ import {
   withEvidence,
   withSession,
   withStatus,
+  withAccount,
   withTitle,
   WorkStoreError,
   type Evidence,
@@ -24,6 +25,7 @@ import {
   type WorkFileError,
   type WorkList,
 } from '../shared/work.js'
+import { readRoster } from './wx-accounts.js'
 
 export type { WorkList }
 
@@ -36,6 +38,7 @@ export async function saveWork(worksDir: string, input: unknown, options?: SaveO
   const secret = findSecret(input)
   if (secret !== undefined) throw new SecretFieldError(secret)
   const work = parseWork(input)
+  await assertAssignedAccount(worksDir, work)
   if (options?.acceptRevision !== true) await assertRevisionsHeld(worksDir, work)
   await mkdir(worksDir, { recursive: true })
   const target = join(worksDir, `${work.id}.json`)
@@ -48,6 +51,19 @@ export async function saveWork(worksDir: string, input: unknown, options?: SaveO
     throw error
   }
   return work
+}
+
+/**
+ * After the one-time assignment, an official-account work must name an account
+ * that is still on the roster. Earlier saves stay open so migration can stamp them.
+ */
+async function assertAssignedAccount(worksDir: string, work: Work): Promise<void> {
+  if (work.channel !== 'wx') return
+  const roster = await readRoster(dirname(dirname(worksDir)))
+  if (!roster.worksMigrated) return
+  if (work.accountId === undefined || !roster.accounts.some(account => account.id === work.accountId)) {
+    throw new WorkStoreError('invalid account')
+  }
 }
 
 /** A later save cannot change a block revision that is already on disk. */
@@ -103,10 +119,11 @@ export class WorkStore {
     return listWorks(this.worksDir)
   }
 
-  async create(channel: ChannelId): Promise<Work> {
+  async create(channel: ChannelId, accountId?: string): Promise<Work> {
     if (!channelCreatable(channel)) throw new WorkStoreError('domain-disabled')
     if (this.worksDir === undefined) throw new WorkStoreError('no-profile')
-    return saveWork(this.worksDir, newWork(channel))
+    const work = newWork(channel)
+    return saveWork(this.worksDir, accountId !== undefined ? withAccount(work, accountId) : work)
   }
 
   /**

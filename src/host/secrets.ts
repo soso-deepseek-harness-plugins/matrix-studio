@@ -6,6 +6,7 @@ import { chmod, mkdir, readFile, writeFile } from 'node:fs/promises'
 import { dirname, sep } from 'node:path'
 import type { WxCredentials } from '../channels/wx/credentials.js'
 import { secretFile, worksDirectory } from './profile.js'
+import { blankAccount, createAccountId, readRoster, writeRoster } from './wx-accounts.js'
 
 /** Owner read and write. Group and others get nothing. */
 export const SECRET_FILE_MODE = 0o600
@@ -42,9 +43,47 @@ export async function ensureSecretStore(profileDir: string): Promise<SecretStore
 
 /** Undefined when the file is missing, unreadable, or has no WeChat pair. A bad file is not probed. */
 export async function readWxCredentials(profileDir: string): Promise<WxCredentials | undefined> {
+  const secrets = await readWxAccountSecrets(profileDir)
+  if (secrets === undefined) return undefined
+  const roster = await readRoster(profileDir)
+  const first = roster.accounts[0]
+  if (first !== undefined && secrets[first.id] !== undefined) return secrets[first.id]
+  const envelope = await readSecretEnvelope(profileDir)
+  return credentialsFrom(envelope?.wx)
+}
+
+/** Secrets keyed by account id. Undefined when the file is missing or unreadable. */
+export async function readWxAccountSecrets(profileDir: string): Promise<Record<string, WxCredentials> | undefined> {
   const envelope = await readSecretEnvelope(profileDir)
   if (envelope === undefined) return undefined
-  return credentialsFrom(envelope.wx)
+  return accountSecretsFrom(envelope.wxAccounts)
+}
+
+export async function writeWxAccountSecret(profileDir: string, accountId: string, credentials: WxCredentials): Promise<void> {
+  const current = await readSecretEnvelope(profileDir) ?? { version: 2 }
+  const secrets = accountSecretsFrom(current.wxAccounts)
+  secrets[accountId] = { appId: credentials.appId, appSecret: credentials.appSecret }
+  const next: Record<string, unknown> = { ...current, wxAccounts: secrets }
+  delete next.wx
+  await writeEnvelope(profileDir, next)
+}
+
+/** A version 1 file with no official pair becomes version 2 so it is not imported again. */
+export async function sealWxAccountsEnvelope(profileDir: string): Promise<void> {
+  const current = await readSecretEnvelope(profileDir)
+  if (current === undefined || current.version === 2) return
+  const next: Record<string, unknown> = { ...current, wxAccounts: accountSecretsFrom(current.wxAccounts) }
+  delete next.wx
+  await writeEnvelope(profileDir, next)
+}
+
+export async function deleteWxAccountSecret(profileDir: string, accountId: string): Promise<void> {
+  const current = await readSecretEnvelope(profileDir) ?? { version: 2 }
+  const secrets = accountSecretsFrom(current.wxAccounts)
+  delete secrets[accountId]
+  const next: Record<string, unknown> = { ...current, wxAccounts: secrets }
+  delete next.wx
+  await writeEnvelope(profileDir, next)
 }
 
 function credentialsFrom(value: unknown): WxCredentials | undefined {
@@ -65,28 +104,71 @@ export async function readWxMpCredentials(profileDir: string): Promise<WxCredent
 
 /** Merge the mini-program pair. The official-account pair stays in the same file. */
 export async function writeWxMpCredentials(profileDir: string, credentials: WxCredentials): Promise<void> {
-  const requirement = await ensureSecretStore(profileDir)
   const current = await readSecretEnvelope(profileDir) ?? { version: 1 }
-  const next = {
+  await writeEnvelope(profileDir, {
     ...current,
-    version: 1,
     wxmp: { appId: credentials.appId, appSecret: credentials.appSecret },
+  })
+}
+
+/**
+ * Write the first account, creating one named 公众号 when the roster is empty.
+ * Callers that already picked an account use `writeWxAccountSecret`.
+ */
+export async function writeWxCredentials(profileDir: string, credentials: WxCredentials): Promise<void> {
+  const roster = await readRoster(profileDir)
+  const first = roster.accounts[0]
+  if (first === undefined) {
+    const account = blankAccount(createAccountId(), '公众号', credentials)
+    await writeRoster(profileDir, { ...roster, accounts: [account] })
+    await writeWxAccountSecret(profileDir, account.id, credentials)
+    return
   }
+  await writeRoster(profileDir, {
+    ...roster,
+    accounts: roster.accounts.map(account => account.id === first.id ? { ...account, appId: credentials.appId } : account),
+  })
+  await writeWxAccountSecret(profileDir, first.id, credentials)
+}
+
+/** Remove the first account's secret. The mini-program pair and the roster entry stay. */
+export async function clearWxCredentials(profileDir: string): Promise<void> {
+  const roster = await readRoster(profileDir)
+  const first = roster.accounts[0]
+  if (first !== undefined) {
+    await deleteWxAccountSecret(profileDir, first.id)
+    return
+  }
+  const current = await readSecretEnvelope(profileDir) ?? { version: 1 }
+  const next = { ...current }
+  delete next.wx
+  await writeEnvelope(profileDir, next)
+}
+
+/** Remove the mini-program pair. The official-account pair stays in the same file. */
+export async function clearWxMpCredentials(profileDir: string): Promise<void> {
+  const current = await readSecretEnvelope(profileDir) ?? { version: 1 }
+  const next = { ...current }
+  delete next.wxmp
+  await writeEnvelope(profileDir, next)
+}
+
+async function writeEnvelope(profileDir: string, body: Record<string, unknown>): Promise<void> {
+  const requirement = await ensureSecretStore(profileDir)
+  const version = body.wxAccounts !== undefined || body.version === 2 ? 2 : 1
+  const next = { ...body, version }
   await writeFile(requirement.path, `${JSON.stringify(next)}\n`, { mode: SECRET_FILE_MODE })
   await chmod(requirement.path, SECRET_FILE_MODE)
 }
 
-/** Merge the WeChat pair into the existing envelope and tighten the file mode. */
-export async function writeWxCredentials(profileDir: string, credentials: WxCredentials): Promise<void> {
-  const requirement = await ensureSecretStore(profileDir)
-  const current = await readSecretEnvelope(profileDir) ?? { version: 1 }
-  const next = {
-    ...current,
-    version: 1,
-    wx: { appId: credentials.appId, appSecret: credentials.appSecret },
+function accountSecretsFrom(value: unknown): Record<string, WxCredentials> {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return {}
+  const secrets: Record<string, WxCredentials> = {}
+  for (const [id, item] of Object.entries(value as Record<string, unknown>)) {
+    const credentials = credentialsFrom(item)
+    if (credentials !== undefined) secrets[id] = credentials
   }
-  await writeFile(requirement.path, `${JSON.stringify(next)}\n`, { mode: SECRET_FILE_MODE })
-  await chmod(requirement.path, SECRET_FILE_MODE)
+  return secrets
 }
 
 async function readSecretEnvelope(profileDir: string): Promise<Record<string, unknown> | undefined> {
@@ -94,7 +176,8 @@ async function readSecretEnvelope(profileDir: string): Promise<Record<string, un
     const text = await readFile(secretFile(profileDir), 'utf8')
     const parsed = JSON.parse(text) as unknown
     if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) return undefined
-    if ((parsed as { version?: unknown }).version !== 1) return undefined
+    const version = (parsed as { version?: unknown }).version
+    if (version !== 1 && version !== 2) return undefined
     return parsed as Record<string, unknown>
   } catch {
     return undefined

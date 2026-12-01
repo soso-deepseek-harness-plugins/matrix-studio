@@ -12,9 +12,17 @@ export declare const EMPTY_DRAFT_SETTINGS: WxDraftSettings;
 /** Keep an http(s) URL. Anything else becomes empty so the draft field is omitted. */
 export declare function normalizeSourceUrl(value: string): string;
 /**
- * Read a settings object from a login payload.
- * A non-empty source URL that is not http(s) is refused so it is not stored.
+ * Fold a partial settings object onto the stored defaults.
+ * Keys that are absent stay as they are. An empty author or source URL clears that field.
+ * A non-empty source URL that is not http(s) is refused so nothing is stored.
  */
+export declare function mergeDraftSettings(current: WxDraftSettings, patch: unknown): {
+    ok: true;
+    settings: WxDraftSettings;
+} | {
+    ok: false;
+};
+/** Read a full settings object. Missing fields fall back to the empty defaults. */
 export declare function parseDraftSettings(value: unknown): {
     ok: true;
     settings: WxDraftSettings;

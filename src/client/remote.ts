@@ -20,7 +20,7 @@ function strictCodec(typeSymbol: string, parse: (value: unknown) => unknown): Ty
 declare module '@deepseek-ai/dsh-typert-protocol' {
   interface TypertRemoteMap {
     'studio/listWorks'(signal?: AbortSignal): Promise<RemoteResult<WorkList>>
-    'studio/createWork'(channel: string, signal?: AbortSignal): Promise<RemoteResult<Work>>
+    'studio/createWork'(channel: string, accountId: string, signal?: AbortSignal): Promise<RemoteResult<Work>>
     'studio/ensureSession'(workId: string, signal?: AbortSignal): Promise<RemoteResult<Work>>
     'studio/addEvidence'(workId: string, evidence: Evidence, signal?: AbortSignal): Promise<RemoteResult<Work>>
     'studio/renameWork'(workId: string, title: string, signal?: AbortSignal): Promise<RemoteResult<Work>>
@@ -112,6 +112,7 @@ export const studioRemote: TypertRemoteContribution = {
     invocation: { kind: 'direct' },
     parameters: [
       { name: 'channel', wire: 'channel', source: 'json', codec: stringCodec },
+      { name: 'accountId', wire: 'accountId', source: 'json', codec: stringCodec },
     ],
     cancellation: { parameter: 'signal' },
     result: identity('matrix-studio#Work'),

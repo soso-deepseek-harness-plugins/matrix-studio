@@ -7,7 +7,7 @@ import type { Evidence, Patch, Work, WorkList } from '../shared/work.js'
 
 export interface StudioApi {
   listWorks(): Promise<WorkList>
-  createWork(channel: ChannelId): Promise<Work>
+  createWork(channel: ChannelId, accountId?: string): Promise<Work>
   /** Bind a harness session when this work does not have one yet. The transcript stays on the host. */
   ensureSession(workId: string): Promise<Work>
   /** Attach one evidence record. Block text and revision stay as stored. */

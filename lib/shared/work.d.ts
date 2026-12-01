@@ -45,6 +45,8 @@ export interface Work {
     sessionId?: string;
     /** Present after a draft write. Absent on works that have not been delivered. */
     receipt?: DeliveryReceipt;
+    /** Official account this work belongs to. Xiaohongshu works omit it. */
+    accountId?: string;
 }
 export declare class WorkStoreError extends Error {
     constructor(message: string);
@@ -76,6 +78,8 @@ export declare function withDelivery(work: Work, draftId: string): Work;
 export declare function withTitle(work: Work, title: string): Work;
 /** A patch record. Creating one does not read or write a work. */
 export declare function createPatch(blockId: string, baseRevision: number, replacement: string): Patch;
+/** Record which official account owns the work. Block text and revision stay as they were. */
+export declare function withAccount(work: Work, accountId: string): Work;
 /** Record the harness session id. Block text, revision, and evidence stay as they were. */
 export declare function withSession(work: Work, sessionId: string): Work;
 export declare function parseWork(input: unknown): Work;

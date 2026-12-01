@@ -1,10 +1,11 @@
 // @vitest-environment happy-dom
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { StudioApi } from '../src/client/api.ts'
 import { zh, type StudioKey } from '../src/client/locales.ts'
 import { Studio } from '../src/client/Studio.tsx'
+import { studioStorage } from '../src/client/view-state.ts'
 import type { AdapterOutcome } from '../src/shared/adapter.ts'
 import { acceptPatch } from '../src/shared/patch.ts'
 import { createBlock, createPatch, newWork, withEvidence, type Work } from '../src/shared/work.ts'
@@ -107,17 +108,31 @@ async function click(button: HTMLButtonElement | undefined): Promise<void> {
   })
 }
 
+function xhsPage(host: ParentNode, name: string): HTMLButtonElement | undefined {
+  const node = host.querySelector('[data-node="xhs"]')
+  return [...(node?.querySelectorAll('button') ?? [])].find(button => button.textContent?.trim() === name)
+}
+
+async function openXiaohongshu(host: ParentNode, page?: string): Promise<void> {
+  await click(buttonNamed(host, '小红书'))
+  if (page !== undefined) await click(xhsPage(host, page))
+}
+
 function loggedIn(nickname = '阿梨'): AdapterOutcome {
   return { status: 'logged-in', loggedIn: true, nickname }
 }
 
 describe('xiaohongshu channel pages', () => {
   const roots: Root[] = []
+  beforeEach(() => {
+    studioStorage().clear()
+  })
   afterEach(() => {
     vi.useRealTimers()
     for (const root of roots) act(() => { root.unmount() })
     roots.length = 0
     document.body.innerHTML = ''
+    studioStorage().clear()
   })
 
   it('shows install, login, nickname, and a QR that is not written onto the work', async () => {
@@ -135,7 +150,7 @@ describe('xiaohongshu channel pages', () => {
     const view = mount(<Studio t={translate} api={api} width={900} />)
     roots.push(view.root)
     await flush()
-    await click(buttonNamed(view.host, '配置'))
+    await openXiaohongshu(view.host, '配置')
     await flush()
     const config = view.host.querySelector('[data-page="config"]')
     expect(config?.getAttribute('data-installed')).toBe('true')
@@ -163,7 +178,7 @@ describe('xiaohongshu channel pages', () => {
     const view = mount(<Studio t={translate} api={api} width={900} />)
     roots.push(view.root)
     await flush()
-    await click(buttonNamed(view.host, '配置'))
+    await openXiaohongshu(view.host, '配置')
     await flush()
     await click(buttonNamed(view.host, '安装'))
     await flush()
@@ -186,7 +201,7 @@ describe('xiaohongshu channel pages', () => {
     const view = mount(<Studio t={translate} api={api} width={900} />)
     roots.push(view.root)
     await flush()
-    await click(buttonNamed(view.host, '配置'))
+    await openXiaohongshu(view.host, '配置')
     await flush()
     expect(view.host.querySelector('[data-nickname="阿梨"]')).toBeTruthy()
     await click(buttonNamed(view.host, '退出'))
@@ -218,6 +233,7 @@ describe('xiaohongshu channel pages', () => {
     const view = mount(<Studio t={translate} api={api} width={900} />)
     roots.push(view.root)
     await flush()
+    await openXiaohongshu(view.host)
     await click(view.host.querySelector('[data-work-id="xhs1"]') as HTMLButtonElement)
     await click(buttonNamed(view.host, '交付'))
     await flush()
@@ -245,6 +261,7 @@ describe('xiaohongshu channel pages', () => {
     const view = mount(<Studio t={translate} api={api} width={900} />)
     roots.push(view.root)
     await flush()
+    await openXiaohongshu(view.host)
     await click(view.host.querySelector('[data-work-id="xhs1"]') as HTMLButtonElement)
     const area = view.host.querySelector('textarea')
     await act(async () => {

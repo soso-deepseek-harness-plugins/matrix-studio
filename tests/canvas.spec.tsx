@@ -1,10 +1,11 @@
 // @vitest-environment happy-dom
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { StudioApi } from '../src/client/api.ts'
 import { zh, type StudioKey } from '../src/client/locales.ts'
 import { Studio } from '../src/client/Studio.tsx'
+import { studioStorage } from '../src/client/view-state.ts'
 import { acceptPatch, type Selection, type TurnResult } from '../src/shared/patch.ts'
 import { createBlock, createPatch, newWork, type Evidence, type Patch, type Work } from '../src/shared/work.ts'
 
@@ -124,6 +125,14 @@ async function click(button: HTMLButtonElement | undefined): Promise<void> {
   })
 }
 
+/** Open a channel work. A restored canvas is already on that work, so the row is absent. */
+async function openWork(host: ParentNode, channel: string, workId: string): Promise<void> {
+  const row = () => host.querySelector(`[data-work-id="${workId}"]`) as HTMLButtonElement | null
+  if (row() === null) await click(buttonNamed(host, channel))
+  const found = row()
+  if (found !== null) await click(found)
+}
+
 async function typeText(area: HTMLTextAreaElement | null, value: string): Promise<void> {
   await act(async () => {
     if (area === null) return
@@ -135,10 +144,14 @@ async function typeText(area: HTMLTextAreaElement | null, value: string): Promis
 
 describe('creation canvas', () => {
   const roots: Root[] = []
+  beforeEach(() => {
+    studioStorage().clear()
+  })
   afterEach(() => {
     for (const root of roots) act(() => { root.unmount() })
     roots.length = 0
     document.body.innerHTML = ''
+    studioStorage().clear()
   })
 
   it('renders each channel from its blocks and does not write the work', async () => {
@@ -146,7 +159,7 @@ describe('creation canvas', () => {
     const view = mount(<Studio t={translate} api={api} width={900} />)
     roots.push(view.root)
     await flush()
-    await click(view.host.querySelector('[data-work-id="xhs1"]') as HTMLButtonElement)
+    await openWork(view.host, '小红书', 'xhs1')
     const xhs = view.host.querySelector('[data-layout="xhs"]')
     expect(xhs?.querySelector('[data-kind="cover"]')).toBeTruthy()
     expect(xhs?.querySelector('[data-block-id="title"]')?.textContent).toBe('先量水槽，再谈除菌')
@@ -160,13 +173,12 @@ describe('creation canvas', () => {
     const again = mount(<Studio t={translate} api={api} width={900} />)
     roots.push(again.root)
     await flush()
-    await click(again.host.querySelector('[data-work-id="xhs1"]') as HTMLButtonElement)
+    await openWork(again.host, '小红书', 'xhs1')
     expect(again.host.querySelector('[data-block-id="p1"]')?.textContent).toContain('尺寸和碗型')
     expect(again.host.querySelector('[data-block-id="p1"]')?.getAttribute('data-revision')).toBe('1')
     expect(again.host.querySelector('[data-bound-session]')?.getAttribute('data-bound-session')).toBe('session-xhs')
     expect(again.host.querySelector('[data-bound-session]')?.textContent).toContain('session-xhs')
-    await click(buttonNamed(again.host, '公众号'))
-    await click(again.host.querySelector('[data-work-id="wx1"]') as HTMLButtonElement)
+    await openWork(again.host, '公众号', 'wx1')
     const wx = again.host.querySelector('[data-layout="wx"]')
     expect(wx?.querySelector('[data-kind="cover"]')).toBeTruthy()
     expect(wx?.querySelector('[data-block-id="title"]')?.textContent).toContain('水槽量完')
@@ -187,7 +199,7 @@ describe('creation canvas', () => {
     const view = mount(<Studio t={translate} api={api} width={900} />)
     roots.push(view.root)
     await flush()
-    await click(view.host.querySelector('[data-work-id="xhs1"]') as HTMLButtonElement)
+    await openWork(view.host, '小红书', 'xhs1')
     await click(view.host.querySelector('[data-block-id="p1"]') as HTMLButtonElement)
     const quote = view.host.querySelector('[data-selection="p1"]')
     expect(quote?.getAttribute('data-quote')).toContain('尺寸和碗型')
@@ -222,7 +234,7 @@ describe('creation canvas', () => {
     const view = mount(<Studio t={translate} api={api} width={900} />)
     roots.push(view.root)
     await flush()
-    await click(view.host.querySelector('[data-work-id="xhs1"]') as HTMLButtonElement)
+    await openWork(view.host, '小红书', 'xhs1')
     await click(view.host.querySelector('[data-block-id="p1"]') as HTMLButtonElement)
     await typeText(view.host.querySelector('textarea'), '这段再口语一点')
     await click(buttonNamed(view.host, '调整这段'))
@@ -246,7 +258,7 @@ describe('creation canvas', () => {
     const second = mount(<Studio t={translate} api={rejected} width={900} />)
     roots.push(second.root)
     await flush()
-    await click(second.host.querySelector('[data-work-id="xhs1"]') as HTMLButtonElement)
+    await openWork(second.host, '小红书', 'xhs1')
     await click(second.host.querySelector('[data-block-id="p1"]') as HTMLButtonElement)
     await typeText(second.host.querySelector('textarea'), '换一版')
     await click(buttonNamed(second.host, '调整这段'))
@@ -266,7 +278,7 @@ describe('creation canvas', () => {
     const third = mount(<Studio t={translate} api={many} width={900} />)
     roots.push(third.root)
     await flush()
-    await click(third.host.querySelector('[data-work-id="xhs1"]') as HTMLButtonElement)
+    await openWork(third.host, '小红书', 'xhs1')
     await click(third.host.querySelector('[data-block-id="p1"]') as HTMLButtonElement)
     await typeText(third.host.querySelector('textarea'), '只改这段')
     await click(buttonNamed(third.host, '调整这段'))
@@ -278,7 +290,7 @@ describe('creation canvas', () => {
     const fourth = mount(<Studio t={translate} api={staleApi} width={900} />)
     roots.push(fourth.root)
     await flush()
-    await click(fourth.host.querySelector('[data-work-id="xhs1"]') as HTMLButtonElement)
+    await openWork(fourth.host, '小红书', 'xhs1')
     await click(fourth.host.querySelector('[data-block-id="p1"]') as HTMLButtonElement)
     await typeText(fourth.host.querySelector('textarea'), '过期的改法')
     await click(buttonNamed(fourth.host, '调整这段'))
@@ -304,7 +316,7 @@ describe('creation canvas', () => {
     const view = mount(<Studio t={translate} api={api} width={900} />)
     roots.push(view.root)
     await flush()
-    await click(view.host.querySelector('[data-work-id="xhs1"]') as HTMLButtonElement)
+    await openWork(view.host, '小红书', 'xhs1')
     await typeText(view.host.querySelector('textarea'), '整篇再收一点')
     await click(buttonNamed(view.host, '调整这段'))
     await flush()

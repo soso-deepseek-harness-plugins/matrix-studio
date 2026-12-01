@@ -6,7 +6,14 @@ import { articleFromHtml, evidenceFromArticle, hitsFromHtml } from '../src/chann
 import { createWxAdapter, type WxVault } from '../src/channels/wx/adapter.ts'
 import type { WxHttp } from '../src/channels/wx/http.ts'
 import { explainWechatError } from '../src/channels/wx/probe.ts'
-import { readWxCredentials, readWxMpCredentials, writeWxCredentials, writeWxMpCredentials } from '../src/host/secrets.ts'
+import {
+  clearWxCredentials,
+  clearWxMpCredentials,
+  readWxCredentials,
+  readWxMpCredentials,
+  writeWxCredentials,
+  writeWxMpCredentials,
+} from '../src/host/secrets.ts'
 import { readWxSettings, writeWxSettings } from '../src/host/wx-files.ts'
 import { secretFile, worksDirectory } from '../src/host/profile.ts'
 import { readWork, saveWork, WorkStore } from '../src/host/store.ts'
@@ -378,5 +385,108 @@ describe('wechat channel', () => {
     expect(refused.reason).toBe('source-url')
     expect((await readWxSettings(profile)).contentSourceUrl).toBe('https://example.com/source')
     expect((await readWxSettings(profile)).fansOnlyComment).toBe(true)
+  })
+
+  it('returns the saved account when the probe does not answer', async () => {
+    const profile = await tempDir()
+    await writeWxCredentials(profile, { appId: APP_ID, appSecret: APP_SECRET })
+    await writeWxSettings(profile, {
+      author: '水槽',
+      contentSourceUrl: 'https://example.com/a',
+      openComment: true,
+      fansOnlyComment: false,
+    })
+    let answered = false
+    const http: WxHttp = {
+      async get() {
+        await new Promise(resolve => { setTimeout(resolve, 40) })
+        answered = true
+        return { status: 200, text: JSON.stringify({ access_token: TOKEN, expires_in: 7200 }) }
+      },
+      async postJson() {
+        throw new Error('no post')
+      },
+      async postForm() {
+        throw new Error('no form')
+      },
+    }
+    const adapter = createWxAdapter({
+      http,
+      probeTimeoutMs: 10,
+      vault: vaultFor(profile),
+      settings: {
+        read: () => readWxSettings(profile),
+        write: settings => writeWxSettings(profile, settings),
+      },
+    })
+    const started = Date.now()
+    const outcome = await adapter.loginStatus()
+    expect(Date.now() - started).toBeLessThan(35)
+    expect(outcome).toMatchObject({
+      status: 'denied',
+      reason: 'network',
+      loggedIn: false,
+      appIdMask: '••••abcd',
+      draftAuthor: '水槽',
+      draftSourceUrl: 'https://example.com/a',
+      openComment: true,
+    })
+    expect(JSON.stringify(outcome)).not.toContain(APP_SECRET)
+    await new Promise(resolve => { setTimeout(resolve, 50) })
+    expect(answered).toBe(true)
+  })
+
+  it('patches one draft field and can clear each saved secret pair', async () => {
+    const profile = await tempDir()
+    await writeWxCredentials(profile, { appId: APP_ID, appSecret: APP_SECRET })
+    await writeWxMpCredentials(profile, { appId: 'wxmp1234567890ab', appSecret: 'mpsecret0123456789abcdef012345' })
+    await writeWxSettings(profile, {
+      author: '水槽',
+      contentSourceUrl: 'https://example.com/a',
+      openComment: true,
+      fansOnlyComment: true,
+    })
+    const http = scriptedHttp(url => {
+      if (url.includes('/cgi-bin/token')) return { errcode: 40013, errmsg: 'invalid appid' }
+      throw new Error(`unexpected ${url}`)
+    })
+    const adapter = createWxAdapter({
+      http,
+      vault: {
+        read: () => readWxCredentials(profile),
+        write: credentials => writeWxCredentials(profile, credentials),
+        clear: () => clearWxCredentials(profile),
+      },
+      mpVault: {
+        read: () => readWxMpCredentials(profile),
+        write: credentials => writeWxMpCredentials(profile, credentials),
+        clear: () => clearWxMpCredentials(profile),
+      },
+      settings: {
+        read: () => readWxSettings(profile),
+        write: settings => writeWxSettings(profile, settings),
+      },
+    })
+    const renamed = await adapter.startLogin(JSON.stringify({ settings: { author: '厨房' } }))
+    expect(renamed).toMatchObject({
+      appIdMask: '••••abcd',
+      draftAuthor: '厨房',
+      draftSourceUrl: 'https://example.com/a',
+      openComment: true,
+      fansOnlyComment: true,
+      mpAppIdMask: '••••90ab',
+    })
+    expect(JSON.stringify(renamed)).not.toContain(APP_SECRET)
+    const cleared = await adapter.startLogin(JSON.stringify({ clearCredentials: true, settings: { contentSourceUrl: '' } }))
+    expect(cleared.appIdMask).toBeUndefined()
+    expect(cleared.secretMask).toBeUndefined()
+    expect(cleared).toMatchObject({ draftAuthor: '厨房', draftSourceUrl: '', mpAppIdMask: '••••90ab' })
+    expect(await readWxCredentials(profile)).toBeUndefined()
+    expect((await readWxMpCredentials(profile))?.appId).toBe('wxmp1234567890ab')
+    const miniCleared = await adapter.startLogin(JSON.stringify({ clearMp: true }))
+    expect(miniCleared.mpAppIdMask).toBeUndefined()
+    expect(miniCleared.mpSecretMask).toBeUndefined()
+    expect(await readWxMpCredentials(profile)).toBeUndefined()
+    expect(JSON.stringify(miniCleared)).not.toContain('mpsecret0123456789abcdef012345')
   })
 })

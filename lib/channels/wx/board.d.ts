@@ -16,10 +16,8 @@ export interface VisitDay {
     stayTimeSession: number;
     visitDepth: number;
 }
-export interface BoardCache {
-    version: 1;
-    officialAppId: string;
-    miniAppId: string;
+export interface OfficialBucket {
+    appId: string;
     users?: {
         begin: string;
         end: string;
@@ -28,6 +26,12 @@ export interface BoardCache {
         cumulateUser: number;
     };
     articles: Record<string, BoardArticle[]>;
+}
+export interface BoardCache {
+    version: 2;
+    /** Keyed by account id. A cache written before accounts existed is read into the AppID key. */
+    official: Record<string, OfficialBucket>;
+    miniAppId: string;
     visits: Record<string, VisitDay>;
     retain?: {
         date: string;
@@ -49,6 +53,8 @@ export declare function collectBoard(options: {
     http: WxHttp;
     now: Date;
     refresh: boolean;
+    /** Selects one official bucket. Omitted, the bucket key is the AppID. */
+    accountId?: string;
     official?: WxCredentials;
     mini?: WxCredentials;
     works: readonly Work[];

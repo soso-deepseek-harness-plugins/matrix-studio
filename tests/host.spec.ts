@@ -128,4 +128,77 @@ describe('host plugin', () => {
       await rm(profile, { recursive: true, force: true })
     }
   })
+
+  it('reloads the saved wechat config from the profile after a new host instance', async () => {
+    const profile = await mkdtemp(join(tmpdir(), 'matrix-studio-profile-'))
+    const appSecret = '0123456789abcdef0123456789abcdef'
+    vi.stubGlobal('fetch', () => Promise.resolve(new Response(
+      JSON.stringify({ errcode: 40013, errmsg: 'invalid appid' }),
+      { status: 200, headers: { 'content-type': 'application/json' } },
+    )))
+    try {
+      const first = apply(new Context(), { profileDir: profile })
+      const created = await first.callAdapter('wx', 'startLogin', JSON.stringify({
+        op: 'create',
+        label: '公众号',
+        appId: 'wx1234567890abcd',
+        appSecret,
+      }))
+      const accountId = created.accountId ?? ''
+      const saved = await first.callAdapter('wx', 'startLogin', JSON.stringify({
+        op: 'update',
+        accountId,
+        settings: {
+          author: '水槽',
+          contentSourceUrl: 'https://example.com/a',
+          openComment: true,
+          fansOnlyComment: false,
+        },
+      }))
+      const mini = await first.callAdapter('wx', 'startLogin', JSON.stringify({
+        op: 'save-mini',
+        accountId,
+        mpAppId: 'wxmp1234567890ab',
+        mpAppSecret: 'mpsecret0123456789abcdef012345',
+      }))
+      expect(saved).toMatchObject({
+        appIdMask: '••••abcd',
+        draftAuthor: '水槽',
+        draftSourceUrl: 'https://example.com/a',
+        openComment: true,
+      })
+      expect(mini).toMatchObject({ mpAppIdMask: '••••90ab', draftAuthor: '水槽' })
+      expect(JSON.stringify(mini)).not.toContain(appSecret)
+      const second = apply(new Context(), { profileDir: profile })
+      const loaded = await second.callAdapter('wx', 'loginStatus')
+      expect(loaded).toMatchObject({
+        appIdMask: '••••abcd',
+        secretMask: '••••cdef',
+        draftAuthor: '水槽',
+        draftSourceUrl: 'https://example.com/a',
+        openComment: true,
+        fansOnlyComment: false,
+        mpAppIdMask: '••••90ab',
+        mpSecretMask: '••••2345',
+      })
+      expect(JSON.stringify(loaded)).not.toContain(appSecret)
+      expect(JSON.stringify(loaded)).not.toContain('wx1234567890abcd')
+      const cleared = await second.callAdapter('wx', 'startLogin', JSON.stringify({
+        op: 'update',
+        accountId,
+        clearCredentials: true,
+        settings: { author: '厨房' },
+      }))
+      expect(cleared.appIdMask).toBeUndefined()
+      expect(cleared.secretMask).toBeUndefined()
+      expect(cleared).toMatchObject({ draftAuthor: '厨房', draftSourceUrl: 'https://example.com/a', mpAppIdMask: '••••90ab' })
+      expect(JSON.stringify(cleared)).not.toContain(appSecret)
+      const third = apply(new Context(), { profileDir: profile })
+      const again = await third.callAdapter('wx', 'loginStatus')
+      expect(again.appIdMask).toBeUndefined()
+      expect(again).toMatchObject({ draftAuthor: '厨房', mpSecretMask: '••••2345' })
+    } finally {
+      await rm(profile, { recursive: true, force: true })
+    }
+  })
 })

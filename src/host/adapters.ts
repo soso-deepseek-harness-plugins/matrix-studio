@@ -17,7 +17,7 @@ export function invokeAdapter(adapter: ChannelAdapter, method: string, input = '
   if (!isMethod(method)) return Promise.resolve(unavailable())
   switch (method) {
     case 'installStatus': return adapter.installStatus()
-    case 'loginStatus': return adapter.loginStatus()
+    case 'loginStatus': return adapter.loginStatus(input)
     case 'search': return adapter.search(input)
     case 'read': return adapter.read(input)
     case 'deliver': return adapter.deliver(input)

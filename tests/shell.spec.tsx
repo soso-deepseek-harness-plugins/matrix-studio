@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { STUDIO_VIEW_KEY, studioStorage } from '../src/client/view-state.ts'
 import type { StudioApi } from '../src/client/api.ts'
 import { en, zh, type StudioKey } from '../src/client/locales.ts'
 import { COMPACT_MIN_PX } from '../src/client/layout.ts'
@@ -139,10 +140,14 @@ async function click(button: HTMLButtonElement | undefined): Promise<void> {
 
 describe('studio shell', () => {
   const roots: Root[] = []
+  beforeEach(() => {
+    studioStorage().clear()
+  })
   afterEach(() => {
     for (const root of roots) act(() => { root.unmount() })
     roots.length = 0
     document.body.innerHTML = ''
+    studioStorage().clear()
     vi.unstubAllGlobals()
   })
 
@@ -174,7 +179,7 @@ describe('studio shell', () => {
     expect(tree.map(node => node.getAttribute('data-node'))).toEqual(['media', 'stock', 'office', 'commerce'])
   })
 
-  it('opens on media, expands Xiaohongshu, and selects create', async () => {
+  it('opens on media, expands the official account, and selects create', async () => {
     const api = memoryApi()
     const view = mount(<Studio t={translate('zh')} api={api} width={COMPACT_MIN_PX} />)
     roots.push(view.root)
@@ -185,13 +190,16 @@ describe('studio shell', () => {
     const desk = view.host.querySelector('.matrix-studio-desk')
     expect(catalog!.compareDocumentPosition(desk!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     const path = view.host.querySelector('[data-path]')
-    expect(path?.getAttribute('data-path')).toBe('多媒体运营 / 小红书 / 创作')
+    expect(path?.getAttribute('data-path')).toBe('多媒体运营 / 公众号 / 创作')
     const media = view.host.querySelector('[data-node="media"]') as HTMLElement
-    const channel = view.host.querySelector('[data-node="xhs"]') as HTMLElement
+    const channel = view.host.querySelector('[data-node="wx"]') as HTMLElement
+    const xhs = view.host.querySelector('[data-node="xhs"]') as HTMLElement
     expect(media.getAttribute('aria-expanded')).toBe('true')
     expect(channel.getAttribute('aria-expanded')).toBe('true')
+    expect(channel.querySelector('[data-channel="wx"]')?.getAttribute('aria-current')).toBe('true')
+    expect(xhs.getAttribute('aria-expanded')).toBe('false')
     const leaves = [...view.host.querySelectorAll('[data-page-tab]')]
-    expect(leaves.map(leaf => leaf.getAttribute('data-page-tab'))).toEqual(['config', 'create'])
+    expect(leaves.map(leaf => leaf.getAttribute('data-page-tab'))).toEqual(['config', 'create', 'board'])
     expect(view.host.querySelector('[data-page-tab="create"]')?.getAttribute('aria-current')).toBe('true')
     expect(view.host.querySelector('[data-page="create"]')).toBeTruthy()
   })
@@ -204,14 +212,15 @@ describe('studio shell', () => {
     const view = mount(<Studio t={translate('zh')} api={api} width={COMPACT_MIN_PX} />)
     roots.push(view.root)
     await flush()
+    await click(buttonNamed(view.host, '小红书'))
     const row = view.host.querySelector('[data-work-id="work1"]') as HTMLButtonElement
     await click(row)
     expect(view.host.querySelector('[data-page="create"] h2')?.textContent).toBe('先量水槽')
-    await click(buttonNamed(view.host, '配置'))
+    await click(channelPage(view.host, 'xhs', '配置'))
     expect(view.host.querySelector('[data-page="config"]')?.textContent).toContain('不会写进作品状态')
     await flush()
     expect(view.host.querySelector('[data-page="config"]')?.textContent).toContain('没有发起外部请求')
-    await click(buttonNamed(view.host, '创作'))
+    await click(channelPage(view.host, 'xhs', '创作'))
     expect(view.host.querySelector('[data-page="create"]')?.textContent).toContain('创作中')
     expect(api.created).toEqual([])
   })
@@ -223,6 +232,7 @@ describe('studio shell', () => {
     const view = mount(<Studio t={translate('zh')} api={api} width={COMPACT_MIN_PX} />)
     roots.push(view.root)
     await flush()
+    await click(buttonNamed(view.host, '小红书'))
     await click(view.host.querySelector('[data-work-id="work1"]') as HTMLButtonElement)
     expect(view.host.querySelector('[data-page="create"] h2')?.textContent).toBe('先量水槽')
     expect(view.host.querySelector('[data-work-id="work1"]')).toBeNull()
@@ -242,6 +252,7 @@ describe('studio shell', () => {
     const view = mount(<Studio t={translate('zh')} api={api} width={COMPACT_MIN_PX} />)
     roots.push(view.root)
     await flush()
+    await click(buttonNamed(view.host, '小红书'))
     const card = view.host.querySelector('[data-status-card="待确认"]') as HTMLButtonElement
     expect(card.textContent).toContain('1')
     await click(card)
@@ -264,7 +275,7 @@ describe('studio shell', () => {
     expect(catalog).toBeTruthy()
     expect(desk).toBeTruthy()
     expect(catalog!.compareDocumentPosition(desk!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    expect(view.host.querySelector('[data-path]')?.getAttribute('data-path')).toBe('多媒体运营 / 小红书 / 创作')
+    expect(view.host.querySelector('[data-path]')?.getAttribute('data-path')).toBe('多媒体运营 / 公众号 / 创作')
     expect(buttonNamed(view.host, '配置')).toBeTruthy()
     expect(buttonNamed(view.host, '创作')).toBeTruthy()
   })
@@ -316,24 +327,26 @@ describe('studio shell', () => {
     const view = mount(<Studio t={translate('zh')} api={api} width={900} />)
     roots.push(view.root)
     await flush()
-    await click(buttonNamed(view.host, '公众号'))
     expect(view.host.querySelector('[data-node="wx"]')?.getAttribute('aria-expanded')).toBe('true')
+    expect(view.host.querySelector('[data-node="xhs"]')?.getAttribute('aria-expanded')).toBe('false')
+    await click(buttonNamed(view.host, '小红书'))
+    expect(view.host.querySelector('[data-node="xhs"]')?.getAttribute('aria-expanded')).toBe('true')
     const wxPages = [...(view.host.querySelector('[data-node="wx"]')?.querySelectorAll('[data-page-tab]') ?? [])]
     expect(wxPages.map(leaf => leaf.getAttribute('data-page-tab'))).toEqual(['config', 'create', 'board'])
     const xhsPages = [...(view.host.querySelector('[data-node="xhs"]')?.querySelectorAll('[data-page-tab]') ?? [])]
     expect(xhsPages.map(leaf => leaf.getAttribute('data-page-tab'))).toEqual(['config', 'create'])
-    // Opening 公众号 leaves 小红书 open: the catalog is not an accordion.
-    expect(view.host.querySelector('[data-node="xhs"]')?.getAttribute('aria-expanded')).toBe('true')
-    expect(view.host.querySelector('[data-path]')?.getAttribute('data-path')).toBe('多媒体运营 / 公众号 / 创作')
-    await click(channelPage(view.host, 'wx', '配置'))
-    expect(view.host.querySelector('[data-path]')?.getAttribute('data-path')).toBe('多媒体运营 / 公众号 / 配置')
-    await click(buttonNamed(view.host, '小红书'))
+    // Opening 小红书 leaves 公众号 open: the catalog is not an accordion.
+    expect(view.host.querySelector('[data-node="wx"]')?.getAttribute('aria-expanded')).toBe('true')
     expect(view.host.querySelector('[data-path]')?.getAttribute('data-path')).toBe('多媒体运营 / 小红书 / 创作')
+    await click(channelPage(view.host, 'xhs', '配置'))
+    expect(view.host.querySelector('[data-path]')?.getAttribute('data-path')).toBe('多媒体运营 / 小红书 / 配置')
     await click(buttonNamed(view.host, '公众号'))
-    expect(view.host.querySelector('[data-path]')?.getAttribute('data-path')).toBe('多媒体运营 / 公众号 / 配置')
+    expect(view.host.querySelector('[data-path]')?.getAttribute('data-path')).toBe('多媒体运营 / 公众号 / 创作')
+    await click(buttonNamed(view.host, '小红书'))
+    expect(view.host.querySelector('[data-path]')?.getAttribute('data-path')).toBe('多媒体运营 / 小红书 / 配置')
     await click(toggleNamed(view.host, '多媒体运营'))
     expect(view.host.querySelector('[data-node="media"]')?.getAttribute('aria-expanded')).toBe('false')
-    expect(view.host.querySelector('[data-path]')?.getAttribute('data-path')).toBe('多媒体运营 / 公众号 / 配置')
+    expect(view.host.querySelector('[data-path]')?.getAttribute('data-path')).toBe('多媒体运营 / 小红书 / 配置')
   })
 
   it('keeps every level-1 domain at one indent and toggles each on its own', async () => {
@@ -360,12 +373,12 @@ describe('studio shell', () => {
     expect(view.host.querySelector('[data-node="media"]')?.getAttribute('aria-expanded')).toBe('true')
     await click(toggleNamed(view.host, '多媒体运营'))
     expect(view.host.querySelector('[data-node="media"]')?.getAttribute('aria-expanded')).toBe('false')
-    expect(view.host.querySelector('[data-node="xhs"]')).toBeNull()
+    expect(view.host.querySelector('[data-node="wx"]')).toBeNull()
     await click(toggleNamed(view.host, '多媒体运营'))
     expect(view.host.querySelector('[data-node="media"]')?.getAttribute('aria-expanded')).toBe('true')
-    expect(view.host.querySelector('[data-node="xhs"]')).toBeTruthy()
+    expect(view.host.querySelector('[data-node="wx"]')).toBeTruthy()
     // The workspace never moved while the catalog was collapsed.
-    expect(view.host.querySelector('[data-path]')?.getAttribute('data-path')).toBe('多媒体运营 / 小红书 / 创作')
+    expect(view.host.querySelector('[data-path]')?.getAttribute('data-path')).toBe('多媒体运营 / 公众号 / 创作')
   })
 
   it('collapses a channel on a second click of its own triangle', async () => {
@@ -373,12 +386,12 @@ describe('studio shell', () => {
     const view = mount(<Studio t={translate('zh')} api={api} width={900} />)
     roots.push(view.root)
     await flush()
-    expect(view.host.querySelector('[data-node="xhs"]')?.getAttribute('aria-expanded')).toBe('true')
-    await click(toggleNamed(view.host, '小红书'))
-    expect(view.host.querySelector('[data-node="xhs"]')?.getAttribute('aria-expanded')).toBe('false')
+    expect(view.host.querySelector('[data-node="wx"]')?.getAttribute('aria-expanded')).toBe('true')
+    await click(toggleNamed(view.host, '公众号'))
+    expect(view.host.querySelector('[data-node="wx"]')?.getAttribute('aria-expanded')).toBe('false')
     expect(view.host.querySelector('[data-page-tab="create"]')).toBeNull()
-    await click(toggleNamed(view.host, '小红书'))
-    expect(view.host.querySelector('[data-node="xhs"]')?.getAttribute('aria-expanded')).toBe('true')
+    await click(toggleNamed(view.host, '公众号'))
+    expect(view.host.querySelector('[data-node="wx"]')?.getAttribute('aria-expanded')).toBe('true')
     expect(view.host.querySelector('[data-page-tab="create"]')?.getAttribute('aria-current')).toBe('true')
   })
 
@@ -389,16 +402,16 @@ describe('studio shell', () => {
     await flush()
     await click(toggleNamed(view.host, '办公'))
     expect(view.host.querySelector('[data-node="office"]')?.getAttribute('aria-expanded')).toBe('true')
-    // 多媒体运营 stays expanded, including the open 小红书 branch.
+    // 多媒体运营 stays expanded, including the open 公众号 branch.
     expect(view.host.querySelector('[data-node="media"]')?.getAttribute('aria-expanded')).toBe('true')
-    expect(view.host.querySelector('[data-node="xhs"]')?.getAttribute('aria-expanded')).toBe('true')
+    expect(view.host.querySelector('[data-node="wx"]')?.getAttribute('aria-expanded')).toBe('true')
     await click(toggleNamed(view.host, '电商'))
     expect(view.host.querySelector('[data-node="office"]')?.getAttribute('aria-expanded')).toBe('true')
     expect(view.host.querySelector('[data-node="commerce"]')?.getAttribute('aria-expanded')).toBe('true')
     expect(buttonNamed(view.host, '素材入库')).toBeTruthy()
     expect(buttonNamed(view.host, '候选池')).toBeTruthy()
     // Expanding an empty domain leaves the workspace where it was.
-    expect(view.host.querySelector('[data-path]')?.getAttribute('data-path')).toBe('多媒体运营 / 小红书 / 创作')
+    expect(view.host.querySelector('[data-path]')?.getAttribute('data-path')).toBe('多媒体运营 / 公众号 / 创作')
   })
 
   it('clears the selection and the canvas when the work is not on the new channel', async () => {
@@ -408,6 +421,7 @@ describe('studio shell', () => {
     const view = mount(<Studio t={translate('zh')} api={api} width={900} />)
     roots.push(view.root)
     await flush()
+    await click(buttonNamed(view.host, '小红书'))
     await click(view.host.querySelector('[data-work-id="work1"]') as HTMLButtonElement)
     await click(buttonNamed(view.host, '公众号'))
     expect(view.host.querySelector('[data-page="create"]')).toBeTruthy()
@@ -443,9 +457,9 @@ describe('studio shell', () => {
     expect(view.host.textContent).toContain('Matrix Studio')
     expect(view.host.textContent).toContain('Cannot read work broken')
     await click(buttonNamed(view.host, 'New work'))
-    expect(api.created).toEqual(['xhs'])
+    expect(api.created).toEqual(['wx'])
     expect(view.host.textContent).toContain('Drafting')
-    expect(view.host.textContent).toContain('Xiaohongshu')
+    expect(view.host.textContent).toContain('WeChat Official Account')
     expect(fetchSpy).not.toHaveBeenCalled()
   })
 
@@ -491,6 +505,7 @@ describe('studio shell', () => {
     const view = mount(<Studio t={translate('zh')} api={api} width={900} />)
     roots.push(view.root)
     await flush()
+    await click(buttonNamed(view.host, '小红书'))
     await click(view.host.querySelector('[data-work-id="work1"]') as HTMLButtonElement)
     await click(view.host.querySelector('[data-page="create"] [data-action="edit"]') as HTMLButtonElement)
     const input = view.host.querySelector('input')
@@ -521,5 +536,64 @@ describe('studio shell', () => {
     expect(view.host.querySelector('[data-work-id="work1"]')).toBeNull()
     expect(view.host.textContent).toContain('还没有作品')
     expect(api.works).toEqual([])
+  })
+
+  it('restores the open catalog, page, filter, and canvas after a remount', async () => {
+    const drafting = newWork('xhs', 'xhs1', '先量水槽')
+    drafting.blocks = [createBlock('b1', 'paragraph', '原文')]
+    const other = newWork('xhs', 'xhs2', '另一篇')
+    other.status = '待确认'
+    const api = memoryApi([drafting, other])
+    const first = mount(<Studio t={translate('zh')} api={api} width={900} />)
+    roots.push(first.root)
+    await flush()
+    await click(buttonNamed(first.host, '小红书'))
+    await click(first.host.querySelector('[data-status-card="创作中"]') as HTMLButtonElement)
+    await click(toggleNamed(first.host, '办公'))
+    await click(first.host.querySelector('[data-work-id="xhs1"]') as HTMLButtonElement)
+    expect(first.host.querySelector('[data-page="create"] h2')?.textContent).toBe('先量水槽')
+    await act(async () => { first.root.unmount() })
+    roots.pop()
+
+    const again = mount(<Studio t={translate('zh')} api={api} width={900} />)
+    roots.push(again.root)
+    await flush()
+    expect(again.host.querySelector('[data-path]')?.getAttribute('data-path')).toBe('多媒体运营 / 小红书 / 创作')
+    expect(again.host.querySelector('[data-node="media"]')?.getAttribute('aria-expanded')).toBe('true')
+    expect(again.host.querySelector('[data-node="wx"]')?.getAttribute('aria-expanded')).toBe('true')
+    expect(again.host.querySelector('[data-node="xhs"]')?.getAttribute('aria-expanded')).toBe('true')
+    expect(again.host.querySelector('[data-node="office"]')?.getAttribute('aria-expanded')).toBe('true')
+    expect(again.host.querySelector('[data-node="commerce"]')?.getAttribute('aria-expanded')).toBe('false')
+    expect(again.host.querySelector('[data-page="create"] h2')?.textContent).toBe('先量水槽')
+    await click(again.host.querySelector('[data-action="back-to-works"]') as HTMLButtonElement)
+    expect([...again.host.querySelectorAll('[data-work-id]')].map(node => node.getAttribute('data-work-id'))).toEqual(['xhs1'])
+    expect(again.host.querySelector('[data-status-card="创作中"]')?.getAttribute('aria-pressed')).toBe('true')
+    expect(again.host.querySelector('[data-work-id="xhs1"]')?.getAttribute('aria-current')).toBe('true')
+  })
+
+  it('returns to the official account when the saved view cannot be read', async () => {
+    studioStorage().setItem(STUDIO_VIEW_KEY, '{')
+    const broken = mount(<Studio t={translate('zh')} api={memoryApi()} width={900} />)
+    roots.push(broken.root)
+    await flush()
+    expect(broken.host.querySelector('[data-path]')?.getAttribute('data-path')).toBe('多媒体运营 / 公众号 / 创作')
+    expect(broken.host.querySelector('[data-node="wx"]')?.getAttribute('aria-expanded')).toBe('true')
+    await act(async () => { broken.root.unmount() })
+    roots.pop()
+
+    studioStorage().setItem(STUDIO_VIEW_KEY, JSON.stringify({
+      version: 1,
+      space: { domain: 'media', channel: 'xhs', page: 'board' },
+      openDomains: ['media'],
+      openChannels: ['xhs'],
+      lastPage: {},
+      canvasOpen: false,
+    }))
+    const invalid = mount(<Studio t={translate('zh')} api={memoryApi()} width={900} />)
+    roots.push(invalid.root)
+    await flush()
+    expect(invalid.host.querySelector('[data-path]')?.getAttribute('data-path')).toBe('多媒体运营 / 公众号 / 创作')
+    expect(invalid.host.querySelector('[data-node="wx"]')?.getAttribute('aria-expanded')).toBe('true')
+    expect(invalid.host.querySelector('[data-node="xhs"]')?.getAttribute('aria-expanded')).toBe('false')
   })
 })
