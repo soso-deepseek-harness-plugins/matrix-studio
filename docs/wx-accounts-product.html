@@ -359,9 +359,9 @@
           <thead><tr><th>字段</th><th>谁来填</th><th>规则</th></tr></thead>
           <tbody>
             <tr><td>名称</td><td>使用者</td><td>必填，去掉首尾空白后 1 到 32 字。列表里靠它辨认。</td></tr>
-            <tr><td>AppID</td><td>添加时填写</td><td>同一 profile 内唯一。这个账号还没有作品时可以改；一旦有了作品就锁定。</td></tr>
-            <tr><td>AppSecret</td><td>添加或更新时填写</td><td>界面只显示末四位。更新时留空表示沿用已保存的密钥。</td></tr>
-            <tr><td>草稿默认</td><td>配置页</td><td>作者最多 16 字。原文链接留空或写成 http(s)。留言关闭时，仅粉丝可评论一并关闭。</td></tr>
+            <tr><td>AppID</td><td>只在添加账号时填写</td><td>同一 profile 内唯一。配置页只显示末四位。还没有作品时，可以点「更换 AppID」，并且必须同时填写新的 AppSecret。有了作品就锁定。</td></tr>
+            <tr><td>AppSecret</td><td>只在添加账号时填写</td><td>配置页只显示末四位。要换密钥，点「更换密钥」再保存；留空表示不换。配置页不提供清空。要去掉密钥，移除这个号。</td></tr>
+            <tr><td>草稿默认</td><td>配置页，而且必须已经有这个号</td><td>添加对话框不收集这些。作者最多 16 字。原文链接留空或写成 http(s)。留言关闭时，仅粉丝可评论一并关闭。</td></tr>
             <tr><td>探测</td><td>保存时</td><td>只表示当前这次能不能拿到草稿权限。白名单、权限、密钥错误都留在这个号上，不影响其他号。</td></tr>
           </tbody>
         </table>
@@ -440,7 +440,7 @@
         <table>
           <thead><tr><th>当时在看</th><th>选了另一个号之后</th></tr></thead>
           <tbody>
-            <tr><td>配置</td><td>表单换成那个号的名称、密钥掩码和草稿默认。小程序那一栏不动。</td></tr>
+            <tr><td>配置</td><td>换成那个号的名称、已保存的密钥掩码和草稿默认。AppID 和 AppSecret 的输入框默认不出现。小程序那一栏不动。</td></tr>
             <tr><td>创作列表</td><td>状态计数和表格只剩那个号的作品。筛选状态保留。</td></tr>
             <tr><td>看板</td><td>公众号数字换成那个号。小程序数字不动。</td></tr>
             <tr><td>画布，这篇就是这个号的</td><td>画布留着。</td></tr>
@@ -451,7 +451,8 @@
 
       <section id="config">
         <h2>配置</h2>
-        <p>配置页管当前账号的密钥和草稿默认，下面用一条分界把小程序隔开。小程序的保存与账号分开，避免改一个号的作者时把小程序再探测一遍。</p>
+        <p>配置页只编辑已经存在的号，不负责创建密钥。创建密钥是添加账号对话框的事，那里要名称、AppID、AppSecret。配置页因此不再放一对空的 AppID / AppSecret：那会和添加对话框重复，也会让人以为没有账号时可以在渠道上存一对密钥。</p>
+        <p>有当前账号时，页上两块彼此独立。上面是这个号：名称、密钥末四位、草稿默认，保存账号。更换密钥或更换 AppID 是展开后的动作，不是默认要填的空框。下面是小程序，单独保存。改作者不会把小程序再探测一遍。</p>
         <div class="frame" aria-label="公众号配置页">
           <div class="app">
             <div class="desk-head">
@@ -465,21 +466,18 @@
             </div>
             <div class="desk">
               <div class="banner">
-                <p>草稿箱可以写入。AppID ···ab12 · AppSecret ···k9qm</p>
+                <p>草稿箱可以写入。</p>
               </div>
               <div class="card">
                 <h3>账号</h3>
-                <p class="hint">密钥只留在这台机器的 profile 里，不会写进作品。</p>
+                <p class="hint">密钥在添加这个号时已经保存。这里只显示末四位。要去掉这个号，用移除。</p>
                 <div class="field"><span>名称</span><input value="品牌主号" aria-label="名称"></div>
-                <div class="grid-2">
-                  <div class="field"><span>AppID</span><input value="" placeholder="···ab12" aria-label="AppID" disabled></div>
-                  <div class="field"><span>AppSecret</span><input type="password" value="" placeholder="···k9qm" aria-label="AppSecret"></div>
-                </div>
-                <p class="hint">已有作品，AppID 已锁定。AppSecret 留空则保持原密钥。</p>
+                <p class="hint">AppID ···ab12 · AppSecret ···k9qm</p>
+                <p class="hint">已有作品，AppID 已锁定。需要新密钥时点「更换密钥」，留空则保持原密钥。</p>
               </div>
               <div class="card">
                 <h3>草稿默认</h3>
-                <p class="hint">只用于这个号的草稿箱。写入前仍停在本机，不群发。</p>
+                <p class="hint">只用于这个号的草稿箱。添加账号时不填这些。写入前仍停在本机，不群发。</p>
                 <div class="field"><span>作者</span><input value="品牌主理人" aria-label="作者"></div>
                 <div class="field"><span>原文链接</span><input value="https://example.com/brand" aria-label="原文链接"></div>
                 <p class="hint">留言已打开 · 仅粉丝可评论已关闭</p>
@@ -500,7 +498,33 @@
             </div>
           </div>
         </div>
-        <p>还没有任何账号时，配置页只有一段说明和一个「添加账号」。小程序栏仍然在，方便只看小程序数据的人继续用。</p>
+        <h3>还没有账号</h3>
+        <p>名册是空的时候，账号和草稿默认都没有归属，这两栏不出现，也不出现「还没有保存 AppID 和 AppSecret」。那句话属于旧的「渠道上一对密钥」。现在密钥只能加在某个号上。</p>
+        <div class="frame" aria-label="没有公众号时的配置页">
+          <div class="app">
+            <div class="desk-head">
+              <div class="grow">
+                <span class="path-title">配置</span>
+                <span class="path-crumb">多媒体运营 › 公众号</span>
+              </div>
+              <button type="button" class="btn primary">添加账号</button>
+            </div>
+            <div class="desk">
+              <p style="margin-top:0">还没有公众号。</p>
+              <p class="hint">名称、AppID、AppSecret 和草稿默认都跟着账号。密钥在添加账号时填写，这一页不再重复要一遍。</p>
+              <button type="button" class="btn primary">添加账号</button>
+              <div class="card">
+                <h3>小程序</h3>
+                <p class="hint">整个 profile 一份。没有公众号也可以保存，只用于数据看板。</p>
+                <div class="grid-2">
+                  <div class="field"><span>小程序 AppID</span><input aria-label="小程序 AppID"></div>
+                  <div class="field"><span>小程序 AppSecret</span><input type="password" aria-label="小程序 AppSecret"></div>
+                </div>
+                <button type="button" class="btn">保存小程序</button>
+              </div>
+            </div>
+          </div>
+        </div>
       </section>
 
       <section id="add">
@@ -525,7 +549,7 @@
           <thead><tr><th>结果</th><th>对话框关掉之后</th></tr></thead>
           <tbody>
             <tr><td>探测通过</td><td>这个号变成当前账号。若人在配置页，顶部是绿色的「草稿箱可以写入」。</td></tr>
-            <tr><td>密钥已保存，探测没过</td><td>账号仍留下，并成为当前账号。配置页用现在的黄条说明白名单、权限或密钥错误。人可以改完再存。</td></tr>
+            <tr><td>密钥已保存，探测没过</td><td>账号仍留下，并成为当前账号。配置页用黄条说明白名单、权限或密钥错误。人点「更换密钥」填上新的 AppSecret，再保存账号。</td></tr>
             <tr><td>AppID 与已有账号重复</td><td>对话框留着，字段下写「这个 AppID 已经在列表里」。不新建。</td></tr>
             <tr><td>名称空着，或密钥对不完整</td><td>对话框留着，不写盘。</td></tr>
           </tbody>

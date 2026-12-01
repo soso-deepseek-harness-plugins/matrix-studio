@@ -332,7 +332,7 @@ accountId?: string</pre>
 <pre>works.filter(work =&gt; work.channel === channel)</pre>
         <p>在渠道是 <code>wx</code> 时改为同时要求 <code>work.accountId === wxAccountId</code>。状态计数用过滤后的集合。当前选中作品不属于这个账号时，<code>canvasOpen</code> 视为关闭，选中 id 可以留着：切回原账号后那篇仍是选中行，但画布要人再点一次才打开。这样切换不会把别的号的正文留在屏幕上。</p>
         <p>切换器的数据来自最近一次 <code>loginStatus</code>。三个公众号页面和画布都渲染它。小红书不渲染。菜单里的「添加账号」只在本地开对话框；确认后 <code>startLogin</code> op <code>create</code>，成功或探测失败都把返回的 <code>accountId</code> 写成当前账号。</p>
-        <p>配置页把现在的一次提交拆成 <code>update</code> 和 <code>save-mini</code>。AppID 输入在 <code>workCount &gt; 0</code> 时禁用。AppSecret 与小程序密钥的输入框在提交后清空，占位符用掩码，与现在相同。</p>
+        <p>配置页在名册为空时只显示说明、添加账号和小程序，不渲染账号密钥和草稿默认。有当前账号时，<code>update</code> 保存名称和草稿默认；AppID、AppSecret 默认只显示掩码，展开「更换」才提交新值。更换 AppID 必须带上新的 AppSecret，且 <code>workCount &gt; 0</code> 时不能换。小程序用单独的 <code>save-mini</code>。配置页不再清空公众号密钥，去掉密钥就是移除账号。</p>
         <p>文案加到 <code>locales.ts</code> 的中英两套：切换器、添加、重复 AppID、当前号的空列表、没有账号、移除被作品挡住、移除确认。探测文案继续复用 <code>probeCopy</code>。</p>
       </section>
 

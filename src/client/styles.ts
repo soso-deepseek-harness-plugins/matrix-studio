@@ -1629,6 +1629,13 @@ export const studioCss = `
   min-height: 2.2rem;
   padding: 0.4rem 1.15rem;
 }
+.matrix-studio-config-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.45rem;
+  max-width: 36rem;
+}
 .matrix-studio-form-bar {
   display: flex;
   justify-content: flex-end;

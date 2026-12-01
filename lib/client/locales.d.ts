@@ -95,7 +95,16 @@ export declare const zh: {
     readonly appSecret: "AppSecret";
     readonly accountSection: "账号";
     readonly credentialHint: "留空不会覆盖已保存的密钥。要去掉 AppID 和 AppSecret，先点清空再保存。";
-    readonly credentialPair: "AppID 和 AppSecret 要一起填写，或一起留空。";
+    readonly credentialPair: "AppID 和 AppSecret 要成对填写。只更换密钥时，不用重填 AppID。";
+    readonly wxConfigLead: "上面是当前公众号。名称、密钥和草稿默认跟着这个号。下面的小程序是整个 profile 一份。";
+    readonly wxConfigEmpty: "还没有公众号。";
+    readonly wxConfigEmptyHint: "名称、AppID、AppSecret 和草稿默认都跟着账号。密钥在添加账号时填写，这一页不再重复要一遍。";
+    readonly accountIdentityHint: "密钥在添加这个号时已经保存，这里只显示末四位。要换密钥再点更换。要去掉这个号，用移除。";
+    readonly draftAccountHint: "只用于这个号的草稿箱。添加账号时不填这些。";
+    readonly replaceSecret: "更换密钥";
+    readonly replaceAppId: "更换 AppID";
+    readonly secretKeep: "留空并保存，则继续用现在的密钥。";
+    readonly addAccountHint: "AppID 和 AppSecret 在这里填写。草稿默认等账号加上后，再到配置页写。";
     readonly clearCredentials: "清空";
     readonly undoClear: "取消清空";
     readonly clearCredentialsPending: "保存后会去掉已保存的 AppID 和 AppSecret。";
@@ -128,7 +137,7 @@ export declare const zh: {
     readonly fansOnlyComment: "仅粉丝可留言";
     readonly draftDefaults: "写入草稿箱";
     readonly miniProgram: "小程序";
-    readonly miniHint: "只用于数据看板。留空不会覆盖已保存的小程序密钥。";
+    readonly miniHint: "整个 profile 一份，不跟着公众号切换。只用于数据看板。留空不会覆盖已保存的密钥。";
     readonly mpAppId: "小程序 AppID";
     readonly mpAppSecret: "小程序 AppSecret";
     readonly mpSaved: "小程序密钥已保存。";

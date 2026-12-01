@@ -18,7 +18,7 @@ import { layoutForWidth, type StudioLayout } from './layout.js'
 import type { StudioKey } from './locales.js'
 import { ensureStyles } from './styles.js'
 import { readStudioView, writeStudioView, type StudioSpace as Space, type StudioView } from './view-state.js'
-import { durableWxConfig, readWxConfigView, writeWxConfigView } from './wx-config-state.js'
+import { readWxConfigView, writeWxConfigView } from './wx-config-state.js'
 
 type Translate = (key: StudioKey, params?: Record<string, unknown>) => string
 
@@ -520,6 +520,9 @@ export function Studio({ t, api, host, width }: StudioProps): ReactNode {
               account={channel === 'wx' ? wxAccounts?.find(item => item.id === wxAccountId) : undefined}
               accounts={channel === 'wx' ? wxAccounts : undefined}
               onRoster={applyRoster}
+              wxAccountId={channel === 'wx' ? wxAccountId : undefined}
+              rosterReady={channel === 'wx' && rosterReady}
+              onAddAccount={() => { setAccountMenu(false); setAddingAccount(true) }}
               emptyAccount={channel === 'wx' && rosterReady ? (wxAccounts.length === 0 ? 'roster' : 'account') : undefined}
             />
           ) : (
@@ -854,6 +857,7 @@ function AddAccountDialog({
   return (
     <form className="matrix-studio-dialog" data-dialog="add-account" onSubmit={event => { void submit(event) }}>
       <p className="matrix-studio-dialog-title">{t('addAccount')}</p>
+      <p className="matrix-studio-hint">{t('addAccountHint')}</p>
       {reason === 'duplicate' ? <p data-probe="duplicate">{t('duplicateAppId')}</p> : null}
       {reason !== undefined && reason !== 'duplicate' ? <p data-probe={reason}>{probeCopy(t, { status: 'denied', reason })}</p> : null}
       <label>
@@ -912,6 +916,9 @@ interface EnabledProps {
   account: WxAccountSummary | undefined
   accounts: readonly WxAccountSummary[] | undefined
   onRoster: (result: AdapterOutcome) => void
+  wxAccountId: string | undefined
+  rosterReady: boolean
+  onAddAccount: () => void
   emptyAccount: 'roster' | 'account' | undefined
 }
 
@@ -954,6 +961,9 @@ function EnabledDomain(props: EnabledProps): ReactNode {
       wxAccount={props.account}
       accounts={props.accounts}
       onRoster={props.onRoster}
+      wxAccountId={props.wxAccountId}
+      rosterReady={props.rosterReady}
+      onAddAccount={props.onAddAccount}
     />
   )
 }
@@ -1046,6 +1056,7 @@ function WorkBoard({
 
 function PageBody({
   t, api, channel, page, selected, controls, onAccept, onPage, onReplace, wxAccount, accounts, onRoster,
+  wxAccountId, rosterReady, onAddAccount,
 }: {
   t: Translate
   api: StudioApi
@@ -1059,6 +1070,9 @@ function PageBody({
   wxAccount: WxAccountSummary | undefined
   accounts: readonly WxAccountSummary[] | undefined
   onRoster: (result: AdapterOutcome) => void
+  wxAccountId: string | undefined
+  rosterReady: boolean
+  onAddAccount: () => void
 }): ReactNode {
   const [account, setAccount] = useState<AdapterOutcome | undefined>(undefined)
   const [publishNotice, setPublishNotice] = useState<string | undefined>(undefined)
@@ -1087,9 +1101,11 @@ function PageBody({
         api={api}
         channel={channel}
         onLogin={rememberLogin}
-        activeAccountId={wxAccount?.id}
+        activeAccountId={channel === 'wx' ? wxAccountId : wxAccount?.id}
         activeLabel={wxAccount?.label}
         workCount={wxAccount?.workCount}
+        rosterReady={rosterReady}
+        onAddAccount={onAddAccount}
       />
     )
   }
@@ -1230,7 +1246,7 @@ function WorkActions({ t, work, controls }: { t: Translate; work: Work; controls
 }
 
 function ConfigPage({
-  t, api, channel, onLogin, activeAccountId, activeLabel, workCount,
+  t, api, channel, onLogin, activeAccountId, activeLabel, workCount, rosterReady, onAddAccount,
 }: {
   t: Translate
   api: StudioApi
@@ -1239,6 +1255,8 @@ function ConfigPage({
   activeAccountId?: string
   activeLabel?: string
   workCount?: number
+  rosterReady?: boolean
+  onAddAccount?: () => void
 }): ReactNode {
   const [install, setInstall] = useState<AdapterOutcome | undefined>(undefined)
   const [login, setLogin] = useState<AdapterOutcome | undefined>(undefined)
@@ -1289,7 +1307,9 @@ function ConfigPage({
         onLogin={onLogin}
         activeAccountId={activeAccountId}
         activeLabel={activeLabel}
-        workCount={workCount ?? 0}
+        workCount={workCount}
+        rosterReady={rosterReady === true}
+        onAddAccount={onAddAccount ?? (() => undefined)}
       />
     )
   }
@@ -1442,14 +1462,17 @@ function ConfigPage({
 }
 
 function WxConfigPage({
-  t, api, onLogin, activeAccountId, activeLabel, workCount,
+  t, api, onLogin, activeAccountId, activeLabel, workCount, rosterReady, onAddAccount,
 }: {
   t: Translate
   api: StudioApi
   onLogin: (result: AdapterOutcome) => void
   activeAccountId?: string
   activeLabel?: string
-  workCount: number
+  /** Undefined until the roster names this account. Zero means the AppID can still change. */
+  workCount?: number
+  rosterReady: boolean
+  onAddAccount: () => void
 }): ReactNode {
   /**
    * Paint the last saved account immediately. loginStatus then refreshes it
@@ -1465,7 +1488,8 @@ function WxConfigPage({
   const [fansOnly, setFansOnly] = useState(() => readWxConfigView()?.fansOnlyComment === true)
   const [mpAppId, setMpAppId] = useState('')
   const [mpAppSecret, setMpAppSecret] = useState('')
-  const [clearAccount, setClearAccount] = useState(false)
+  const [replacingAppId, setReplacingAppId] = useState(false)
+  const [replacingSecret, setReplacingSecret] = useState(false)
   const [clearMini, setClearMini] = useState(false)
   const [saved, setSaved] = useState<AdapterOutcome | undefined>(() => readWxConfigView())
   const [busy, setBusy] = useState(false)
@@ -1493,11 +1517,19 @@ function WxConfigPage({
     const payload = activeAccountId !== undefined ? JSON.stringify({ accountId: activeAccountId }) : ''
     void api.callAdapter('wx', 'loginStatus', payload).then(result => {
       if (cancel || mine !== loadTicket.current) return
-      accept(durableWxConfig(result))
+      accept(result)
     }, () => undefined)
     return () => { cancel = true }
   }, [api, activeAccountId])
   useEffect(() => { setLabel(activeLabel ?? '') }, [activeLabel])
+  useEffect(() => {
+    setReplacingAppId(false)
+    setReplacingSecret(false)
+    setAppId('')
+    setAppSecret('')
+    setConfirmRemove(false)
+    setSaved(current => current?.reason === undefined ? current : { ...current, reason: undefined })
+  }, [activeAccountId])
   function reject(reason: string): void {
     setSaved(current => ({ ...(current ?? { status: 'denied' }), status: 'denied', loggedIn: current?.loggedIn, reason }))
   }
@@ -1532,7 +1564,8 @@ function WxConfigPage({
       if (clear.account) {
         setAppId('')
         setAppSecret('')
-        setClearAccount(false)
+        setReplacingAppId(false)
+        setReplacingSecret(false)
       }
       if (clear.mini) {
         setMpAppId('')
@@ -1544,56 +1577,22 @@ function WxConfigPage({
       setBusy(false)
     }
   }
-  /** One button for a profile whose roster has not been loaded. */
-  async function save(event: FormEvent): Promise<void> {
-    event.preventDefault()
-    if (busy || sourceUrlRejected()) return
-    const accountValue = appId.trim()
-    const accountSecret = appSecret.trim()
-    const miniId = mpAppId.trim()
-    const miniSecret = mpAppSecret.trim()
-    const accountPair = workCount === 0 && (accountValue.length > 0) !== (accountSecret.length > 0)
-    if (accountPair || (miniId.length > 0) !== (miniSecret.length > 0)) {
-      reject('pair')
-      return
-    }
-    const payload: Record<string, unknown> = {}
-    const settings = draftSettings()
-    if (Object.keys(settings).length > 0) payload.settings = settings
-    if (clearAccount && accountValue.length === 0 && accountSecret.length === 0) payload.clearCredentials = true
-    else if (accountValue.length > 0 && accountSecret.length > 0 && workCount === 0) {
-      payload.appId = accountValue
-      payload.appSecret = accountSecret
-    } else if (accountSecret.length > 0 && workCount > 0) {
-      payload.appSecret = accountSecret
-    }
-    if (clearMini && miniId.length === 0 && miniSecret.length === 0) payload.clearMp = true
-    else if (miniId.length > 0 && miniSecret.length > 0) {
-      payload.mpAppId = miniId
-      payload.mpAppSecret = miniSecret
-    }
-    await send(payload, { account: true, mini: true })
-  }
   async function saveAccount(event: FormEvent): Promise<void> {
     event.preventDefault()
     if (busy || activeAccountId === undefined || sourceUrlRejected()) return
-    const accountValue = appId.trim()
-    const accountSecret = appSecret.trim()
-    if (workCount === 0 && (accountValue.length > 0) !== (accountSecret.length > 0)) {
+    const nextAppId = replacingAppId ? appId.trim() : ''
+    const nextSecret = replacingSecret ? appSecret.trim() : ''
+    if (nextAppId.length > 0 && nextSecret.length === 0) {
       reject('pair')
       return
     }
     const payload: Record<string, unknown> = { op: 'update', accountId: activeAccountId }
     const settings = draftSettings()
     if (Object.keys(settings).length > 0) payload.settings = settings
-    if (label.trim() !== (activeLabel ?? '')) payload.label = label.trim()
-    if (clearAccount && accountValue.length === 0 && accountSecret.length === 0) payload.clearCredentials = true
-    else if (accountValue.length > 0 && accountSecret.length > 0 && workCount === 0) {
-      payload.appId = accountValue
-      payload.appSecret = accountSecret
-    } else if (accountSecret.length > 0 && workCount > 0) {
-      payload.appSecret = accountSecret
-    }
+    const nextLabel = label.trim()
+    if (nextLabel.length > 0 && nextLabel !== (activeLabel ?? '')) payload.label = nextLabel
+    if (workCount === 0 && nextAppId.length > 0) payload.appId = nextAppId
+    if (nextSecret.length > 0) payload.appSecret = nextSecret
     await send(payload, { account: true, mini: false })
   }
   async function saveMini(): Promise<void> {
@@ -1614,7 +1613,7 @@ function WxConfigPage({
     await send(payload, { account: false, mini: true })
   }
   async function removeAccount(): Promise<void> {
-    if (busy || activeAccountId === undefined || workCount > 0) return
+    if (busy || activeAccountId === undefined || workCount !== 0) return
     setBusy(true)
     const mine = ++loadTicket.current
     try {
@@ -1626,66 +1625,78 @@ function WxConfigPage({
       setBusy(false)
     }
   }
+  const hasAccount = activeAccountId !== undefined
+  const rosterEmpty = rosterReady && !hasAccount
+  const showMini = hasAccount || rosterEmpty
+  const bannerReason = saved?.reason
+  const showBanner = bannerReason !== undefined && bannerReason !== 'unconfigured' && (hasAccount || bannerReason === 'pair')
   return (
-    <section className="matrix-studio-page matrix-studio-config" data-page="config" data-probe={saved?.reason ?? 'pending'} data-logged-in={saved?.loggedIn === true ? 'true' : 'false'}>
-      <p className="matrix-studio-lead">{t('configLead')}</p>
-      {saved !== undefined ? (
+    <section
+      className="matrix-studio-page matrix-studio-config"
+      data-page="config"
+      data-roster={rosterEmpty ? 'empty' : hasAccount ? 'account' : 'loading'}
+      data-probe={saved?.reason ?? 'pending'}
+      data-logged-in={saved?.loggedIn === true ? 'true' : 'false'}
+    >
+      {rosterEmpty ? (
+        <div className="matrix-studio-config-empty" data-empty="roster">
+          <p className="matrix-studio-lead">{t('wxConfigEmpty')}</p>
+          <p className="matrix-studio-hint">{t('wxConfigEmptyHint')}</p>
+          <button type="button" className="matrix-studio-primary" data-action="add-account" onClick={onAddAccount}>
+            {t('addAccount')}
+          </button>
+        </div>
+      ) : hasAccount ? (
+        <p className="matrix-studio-lead">{t('wxConfigLead')}</p>
+      ) : null}
+      {showBanner && saved !== undefined ? (
         <div className="matrix-studio-banner" data-tone={probeTone(saved)}>
-          {saved.reason !== undefined ? <p data-probe={saved.reason}>{probeCopy(t, saved)}</p> : null}
-          <div className="matrix-studio-masks">
-            {saved.appIdMask !== undefined ? <p data-app-id-mask={saved.appIdMask}>{t('appIdMasked', { mask: saved.appIdMask })}</p> : null}
-            {saved.secretMask !== undefined ? <p data-secret-mask={saved.secretMask}>{t('secretMasked', { mask: saved.secretMask })}</p> : null}
-            {saved.mpAppIdMask !== undefined ? <p data-mp-app-id-mask={saved.mpAppIdMask}>{t('mpAppId')} {saved.mpAppIdMask}</p> : null}
-            {saved.mpSecretMask !== undefined ? <p data-mp-secret-mask={saved.mpSecretMask}>{t('mpAppSecret')} {saved.mpSecretMask}</p> : null}
-          </div>
-          {saved.mpReason === undefined && saved.mpSecretMask !== undefined ? <p data-mp-probe="ok">{t('mpSaved')}</p> : null}
-          {saved.mpReason !== undefined ? <p data-mp-probe={saved.mpReason}>{probeCopy(t, { ...saved, reason: saved.mpReason })}</p> : null}
+          <p data-probe={bannerReason}>{probeCopy(t, saved)}</p>
         </div>
       ) : null}
-      <form className="matrix-studio-fields" onSubmit={event => { void (activeAccountId === undefined ? save(event) : saveAccount(event)) }}>
-        <fieldset>
-          <legend>{t('accountSection')}</legend>
-          <p className="matrix-studio-hint">{t('credentialHint')}</p>
-          {activeAccountId !== undefined ? (
+      {hasAccount ? (
+        <form className="matrix-studio-fields" onSubmit={event => { void saveAccount(event) }}>
+          <fieldset>
+            <legend>{t('accountSection')}</legend>
+            <p className="matrix-studio-hint">{t('accountIdentityHint')}</p>
             <label>
               <span>{t('accountName')}</span>
               <input aria-label={t('accountName')} value={label} onChange={event => { setLabel(event.target.value) }} />
             </label>
-          ) : null}
-          <div className="matrix-studio-field-grid">
-            <label>
-              <span>{t('appId')}</span>
-              <input aria-label={t('appId')} autoComplete="off" spellCheck={false} disabled={workCount > 0} placeholder={clearAccount ? '' : saved?.appIdMask ?? ''} value={appId} onChange={event => { setClearAccount(false); setAppId(event.target.value) }} />
-            </label>
-            <label>
-              <span>{t('appSecret')}</span>
-              <input aria-label={t('appSecret')} type="password" autoComplete="off" placeholder={clearAccount ? '' : saved?.secretMask ?? ''} value={appSecret} onChange={event => { setClearAccount(false); setAppSecret(event.target.value) }} />
-            </label>
-          </div>
-          {saved?.appIdMask !== undefined || saved?.secretMask !== undefined ? (
-            <div className="matrix-studio-field-actions">
-              <button
-                type="button"
-                data-action="clear-credentials"
-                aria-pressed={clearAccount}
-                onClick={() => {
-                  setClearAccount(current => !current)
-                  setAppId('')
-                  setAppSecret('')
-                }}
-              >
-                {clearAccount ? t('undoClear') : t('clearCredentials')}
-              </button>
-              {clearAccount ? <p className="matrix-studio-hint" data-clear="account">{t('clearCredentialsPending')}</p> : null}
+            <div className="matrix-studio-masks">
+              {saved?.appIdMask !== undefined ? <p data-app-id-mask={saved.appIdMask}>{t('appIdMasked', { mask: saved.appIdMask })}</p> : null}
+              {saved?.secretMask !== undefined ? <p data-secret-mask={saved.secretMask}>{t('secretMasked', { mask: saved.secretMask })}</p> : null}
             </div>
-          ) : null}
-          {workCount > 0 ? <p className="matrix-studio-hint" data-app-id="locked">{t('appIdLocked')}</p> : null}
-          {activeAccountId !== undefined ? (
+            {workCount === 0 && !replacingAppId ? (
+              <div className="matrix-studio-field-actions">
+                <button type="button" data-action="replace-app-id" onClick={() => { setReplacingAppId(true) }}>{t('replaceAppId')}</button>
+              </div>
+            ) : null}
+            {workCount === 0 && replacingAppId ? (
+              <label>
+                <span>{t('appId')}</span>
+                <input aria-label={t('appId')} autoComplete="off" spellCheck={false} placeholder={saved?.appIdMask ?? ''} value={appId} onChange={event => { setAppId(event.target.value) }} />
+              </label>
+            ) : null}
+            {workCount !== undefined && workCount > 0 ? <p className="matrix-studio-hint" data-app-id="locked">{t('appIdLocked')}</p> : null}
+            {replacingSecret ? (
+              <>
+                <label>
+                  <span>{t('appSecret')}</span>
+                  <input aria-label={t('appSecret')} type="password" autoComplete="off" placeholder={saved?.secretMask ?? ''} value={appSecret} onChange={event => { setAppSecret(event.target.value) }} />
+                </label>
+                <p className="matrix-studio-hint">{t('secretKeep')}</p>
+              </>
+            ) : (
+              <div className="matrix-studio-field-actions">
+                <button type="button" data-action="replace-secret" onClick={() => { setReplacingSecret(true) }}>{t('replaceSecret')}</button>
+              </div>
+            )}
             <div className="matrix-studio-field-actions">
-              <button type="button" data-action="remove-account" disabled={workCount > 0 || busy} onClick={() => { setConfirmRemove(true) }}>
+              <button type="button" data-action="remove-account" disabled={workCount !== 0 || busy} onClick={() => { setConfirmRemove(true) }}>
                 {t('removeAccount')}
               </button>
-              {workCount > 0 ? <p data-remove="blocked">{t('removeAccountBlocked', { count: workCount })}</p> : null}
+              {workCount !== undefined && workCount > 0 ? <p data-remove="blocked">{t('removeAccountBlocked', { count: workCount })}</p> : null}
               {confirmRemove && workCount === 0 ? (
                 <div data-confirm="remove-account">
                   <p>{t('removeAccountConfirm')}</p>
@@ -1695,75 +1706,84 @@ function WxConfigPage({
                 </div>
               ) : null}
             </div>
-          ) : null}
-        </fieldset>
-        <fieldset>
-          <legend>{t('draftDefaults')}</legend>
-          <p className="matrix-studio-hint">{t('draftStop')}</p>
-          <label>
-            <span>{t('authorLabel')}</span>
-            <input aria-label={t('authorLabel')} autoComplete="off" maxLength={16} value={author} onChange={event => { setAuthor(event.target.value) }} />
-          </label>
-          <label>
-            <span>{t('contentSourceUrl')}</span>
-            <input aria-label={t('contentSourceUrl')} autoComplete="off" inputMode="url" spellCheck={false} placeholder="https://" value={sourceUrl} onChange={event => { setSourceUrl(event.target.value) }} />
-          </label>
-          <div className="matrix-studio-checks">
-            <label className="matrix-studio-check">
-              <span>{t('openComment')}</span>
-              <input aria-label={t('openComment')} type="checkbox" checked={openComment} onChange={event => { setOpenComment(event.target.checked) }} />
-            </label>
-            <label className="matrix-studio-check" data-locked={openComment ? 'false' : 'true'}>
-              <span className="matrix-studio-check-copy">
-                <span>{t('fansOnlyComment')}</span>
-                {openComment ? null : <span className="matrix-studio-hint">{t('fansOnlyNeedsComment')}</span>}
-              </span>
-              <input aria-label={t('fansOnlyComment')} type="checkbox" checked={openComment && fansOnly} disabled={!openComment} onChange={event => { setFansOnly(event.target.checked) }} />
-            </label>
-          </div>
-        </fieldset>
-        <fieldset>
-          <legend>{t('miniProgram')}</legend>
-          <p className="matrix-studio-hint">{t('miniHint')}</p>
-          <div className="matrix-studio-field-grid">
+          </fieldset>
+          <fieldset>
+            <legend>{t('draftDefaults')}</legend>
+            <p className="matrix-studio-hint">{t('draftAccountHint')}</p>
+            <p className="matrix-studio-hint">{t('draftStop')}</p>
             <label>
-              <span>{t('mpAppId')}</span>
-              <input aria-label={t('mpAppId')} autoComplete="off" spellCheck={false} placeholder={clearMini ? '' : saved?.mpAppIdMask ?? ''} value={mpAppId} onChange={event => { setClearMini(false); setMpAppId(event.target.value) }} />
+              <span>{t('authorLabel')}</span>
+              <input aria-label={t('authorLabel')} autoComplete="off" maxLength={16} value={author} onChange={event => { setAuthor(event.target.value) }} />
             </label>
             <label>
-              <span>{t('mpAppSecret')}</span>
-              <input aria-label={t('mpAppSecret')} type="password" autoComplete="off" placeholder={clearMini ? '' : saved?.mpSecretMask ?? ''} value={mpAppSecret} onChange={event => { setClearMini(false); setMpAppSecret(event.target.value) }} />
+              <span>{t('contentSourceUrl')}</span>
+              <input aria-label={t('contentSourceUrl')} autoComplete="off" inputMode="url" spellCheck={false} placeholder="https://" value={sourceUrl} onChange={event => { setSourceUrl(event.target.value) }} />
             </label>
-          </div>
-          {saved?.mpAppIdMask !== undefined || saved?.mpSecretMask !== undefined ? (
-            <div className="matrix-studio-field-actions">
-              <button
-                type="button"
-                data-action="clear-mini"
-                aria-pressed={clearMini}
-                onClick={() => {
-                  setClearMini(current => !current)
-                  setMpAppId('')
-                  setMpAppSecret('')
-                }}
-              >
-                {clearMini ? t('undoClear') : t('clearCredentials')}
-              </button>
-              {clearMini ? <p className="matrix-studio-hint" data-clear="mini">{t('clearMiniPending')}</p> : null}
+            <div className="matrix-studio-checks">
+              <label className="matrix-studio-check">
+                <span>{t('openComment')}</span>
+                <input aria-label={t('openComment')} type="checkbox" checked={openComment} onChange={event => { setOpenComment(event.target.checked) }} />
+              </label>
+              <label className="matrix-studio-check" data-locked={openComment ? 'false' : 'true'}>
+                <span className="matrix-studio-check-copy">
+                  <span>{t('fansOnlyComment')}</span>
+                  {openComment ? null : <span className="matrix-studio-hint">{t('fansOnlyNeedsComment')}</span>}
+                </span>
+                <input aria-label={t('fansOnlyComment')} type="checkbox" checked={openComment && fansOnly} disabled={!openComment} onChange={event => { setFansOnly(event.target.checked) }} />
+              </label>
             </div>
-          ) : null}
-        </fieldset>
-        <div className="matrix-studio-form-bar">
-          {activeAccountId === undefined ? (
-            <button type="submit" className="matrix-studio-primary" data-action="save-credentials" disabled={busy}>{t('saveCredentials')}</button>
-          ) : (
-            <>
-              <button type="submit" className="matrix-studio-primary" data-action="save-account" disabled={busy}>{t('saveAccount')}</button>
-              <button type="button" data-action="save-mini" disabled={busy} onClick={() => { void saveMini() }}>{t('saveMini')}</button>
-            </>
-          )}
-        </div>
-      </form>
+          </fieldset>
+          <div className="matrix-studio-form-bar">
+            <button type="submit" className="matrix-studio-primary" data-action="save-account" disabled={busy}>{t('saveAccount')}</button>
+          </div>
+        </form>
+      ) : null}
+      {showMini ? (
+        <form className="matrix-studio-fields" onSubmit={event => { event.preventDefault(); void saveMini() }}>
+          <fieldset>
+            <legend>{t('miniProgram')}</legend>
+            <p className="matrix-studio-hint">{t('miniHint')}</p>
+            {saved?.mpAppIdMask !== undefined || saved?.mpSecretMask !== undefined ? (
+              <div className="matrix-studio-masks">
+                {saved?.mpAppIdMask !== undefined ? <p data-mp-app-id-mask={saved.mpAppIdMask}>{t('mpAppId')} {saved.mpAppIdMask}</p> : null}
+                {saved?.mpSecretMask !== undefined ? <p data-mp-secret-mask={saved.mpSecretMask}>{t('mpAppSecret')} {saved.mpSecretMask}</p> : null}
+              </div>
+            ) : null}
+            {saved?.mpReason === undefined && saved?.mpSecretMask !== undefined ? <p data-mp-probe="ok">{t('mpSaved')}</p> : null}
+            {saved?.mpReason !== undefined ? <p data-mp-probe={saved.mpReason}>{probeCopy(t, { ...saved, reason: saved.mpReason })}</p> : null}
+            <div className="matrix-studio-field-grid">
+              <label>
+                <span>{t('mpAppId')}</span>
+                <input aria-label={t('mpAppId')} autoComplete="off" spellCheck={false} placeholder={clearMini ? '' : saved?.mpAppIdMask ?? ''} value={mpAppId} onChange={event => { setClearMini(false); setMpAppId(event.target.value) }} />
+              </label>
+              <label>
+                <span>{t('mpAppSecret')}</span>
+                <input aria-label={t('mpAppSecret')} type="password" autoComplete="off" placeholder={clearMini ? '' : saved?.mpSecretMask ?? ''} value={mpAppSecret} onChange={event => { setClearMini(false); setMpAppSecret(event.target.value) }} />
+              </label>
+            </div>
+            {saved?.mpAppIdMask !== undefined || saved?.mpSecretMask !== undefined ? (
+              <div className="matrix-studio-field-actions">
+                <button
+                  type="button"
+                  data-action="clear-mini"
+                  aria-pressed={clearMini}
+                  onClick={() => {
+                    setClearMini(current => !current)
+                    setMpAppId('')
+                    setMpAppSecret('')
+                  }}
+                >
+                  {clearMini ? t('undoClear') : t('clearCredentials')}
+                </button>
+                {clearMini ? <p className="matrix-studio-hint" data-clear="mini">{t('clearMiniPending')}</p> : null}
+              </div>
+            ) : null}
+            <div className="matrix-studio-form-bar">
+              <button type="submit" data-action="save-mini" disabled={busy}>{t('saveMini')}</button>
+            </div>
+          </fieldset>
+        </form>
+      ) : null}
     </section>
   )
 }

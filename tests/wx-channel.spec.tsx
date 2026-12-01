@@ -139,12 +139,25 @@ describe('wechat channel pages', () => {
     studioStorage().clear()
   })
 
-  it('saves credentials as a mask and states a failed probe', async () => {
+  it('asks for credentials when adding an account, not on an empty config page', async () => {
+    let created = false
+    const account = { id: 'acct-a', label: '品牌主号', appIdMask: '••••abcd', workCount: 0 }
     const api = memoryApi([], async (_channel, method, input = '') => {
-      if (method === 'loginStatus') return { status: 'unconfigured', loggedIn: false, reason: 'unconfigured' }
+      if (method === 'loginStatus') {
+        if (!created) return { status: 'unconfigured', loggedIn: false, reason: 'unconfigured', accounts: [] }
+        return {
+          status: 'denied', loggedIn: false, reason: 'permission',
+          appIdMask: '••••abcd', secretMask: '••••cdef', accounts: [account], accountId: account.id,
+        }
+      }
       if (method === 'startLogin') {
         expect(input).toContain(APP_SECRET)
-        return { status: 'denied', loggedIn: false, reason: 'permission', appIdMask: '••••abcd', secretMask: '••••cdef' }
+        expect(input).toContain('"op":"create"')
+        created = true
+        return {
+          status: 'denied', loggedIn: false, reason: 'permission',
+          appIdMask: '••••abcd', secretMask: '••••cdef', accounts: [account], accountId: account.id,
+        }
       }
       return { status: 'failed', failure: 'failed' }
     })
@@ -154,14 +167,24 @@ describe('wechat channel pages', () => {
     await click(buttonNamed(view.host, '公众号'))
     await click(buttonNamed(view.host, '配置'))
     await flush()
-    await typeInto(view.host.querySelector('[aria-label="AppID"]'), 'wx1234567890abcd')
-    await typeInto(view.host.querySelector('[aria-label="AppSecret"]'), APP_SECRET)
-    await click(buttonNamed(view.host, '保存'))
+    const config = view.host.querySelector('[data-page="config"]') as HTMLElement
+    expect(config.dataset.roster).toBe('empty')
+    expect(config.querySelector('[aria-label="AppID"]')).toBeNull()
+    expect(config.querySelector('[aria-label="作者"]')).toBeNull()
+    expect(config.textContent).toContain('还没有公众号')
+    expect(config.textContent).not.toContain('还没有保存 AppID')
+    expect(config.querySelector('[aria-label="小程序 AppID"]')).toBeTruthy()
+    await click(config.querySelector('[data-action="add-account"]') as HTMLButtonElement)
+    const dialog = view.host.querySelector('[data-dialog="add-account"]') as HTMLElement
+    await typeInto(dialog.querySelector('[aria-label="名称"]'), '品牌主号')
+    await typeInto(dialog.querySelector('[aria-label="AppID"]'), 'wx1234567890abcd')
+    await typeInto(dialog.querySelector('[aria-label="AppSecret"]'), APP_SECRET)
+    await click(dialog.querySelector('button[type="submit"]') as HTMLButtonElement)
     await flush()
     expect(view.host.querySelector('[data-secret-mask="••••cdef"]')?.textContent).toContain('只写')
     expect(view.host.querySelector('[data-probe="permission"]')?.textContent).toContain('不能写草稿')
     expect(view.host.textContent).not.toContain(APP_SECRET)
-    expect((view.host.querySelector('[aria-label="AppSecret"]') as HTMLInputElement).value).toBe('')
+    expect(view.host.querySelector('[data-page="config"] [aria-label="AppSecret"]')).toBeNull()
     expect(api.works).toEqual([])
   })
 
@@ -318,17 +341,21 @@ describe('wechat channel pages', () => {
       mpAppIdMask: '••••90ab',
       mpSecretMask: '••••wxyz',
     }
+    const roster = [{ id: 'acct-a', label: '公众号', appIdMask: '••••abcd', workCount: 0 }]
     const api = memoryApi([], async (_channel, method, input = '') => {
       if (method === 'startLogin') {
-        expect(input).toContain(APP_SECRET)
+        const body = JSON.parse(input) as { op?: string }
+        expect(input).not.toContain(APP_SECRET)
+        if (body.op === 'save-mini') expect(input).toContain('mpsecret0123456789abcdef012345')
+        if (body.op === 'update') expect(input).toContain('水槽')
         mode = 'saved'
-        return savedOutcome
+        return { ...savedOutcome, accounts: roster, accountId: 'acct-a' }
       }
       if (method === 'loginStatus') {
         if (mode === 'hold') await new Promise<void>(resolve => { waiting.push(resolve) })
         return mode === 'empty'
-          ? { status: 'unconfigured' as const, loggedIn: false, reason: 'unconfigured' }
-          : savedOutcome
+          ? { status: 'ready' as const, loggedIn: true, reason: 'ok' as const, accounts: roster, accountId: 'acct-a' }
+          : { ...savedOutcome, accounts: roster, accountId: 'acct-a' }
       }
       return { status: 'failed' as const, failure: 'failed' as const }
     })
@@ -337,15 +364,14 @@ describe('wechat channel pages', () => {
     await flush()
     await click(buttonNamed(first.host, '配置'))
     await flush()
-    await typeInto(first.host.querySelector('[aria-label="AppID"]'), 'wx1234567890abcd')
-    await typeInto(first.host.querySelector('[aria-label="AppSecret"]'), APP_SECRET)
     await typeInto(first.host.querySelector('[aria-label="作者"]'), '水槽')
     await typeInto(first.host.querySelector('[aria-label="原文链接"]'), 'https://example.com/a')
     await click(first.host.querySelector('[aria-label="开启留言"]') as HTMLButtonElement)
     await click(first.host.querySelector('[aria-label="仅粉丝可留言"]') as HTMLButtonElement)
+    await click(buttonNamed(first.host, '保存账号'))
     await typeInto(first.host.querySelector('[aria-label="小程序 AppID"]'), 'wxmp1234567890ab')
     await typeInto(first.host.querySelector('[aria-label="小程序 AppSecret"]'), 'mpsecret0123456789abcdef012345')
-    await click(buttonNamed(first.host, '保存'))
+    await click(buttonNamed(first.host, '保存小程序'))
     await flush()
     expect(first.host.querySelector('[data-probe="credentials"]')?.textContent).toContain('密钥不正确')
     const stored = studioStorage().getItem(WX_CONFIG_KEY) ?? ''
@@ -367,7 +393,7 @@ describe('wechat channel pages', () => {
     expect(again.host.querySelector('[data-mp-app-id-mask="••••90ab"]')).toBeTruthy()
     expect(again.host.querySelector('[data-probe="credentials"]')).toBeNull()
     expect(again.host.textContent).not.toContain('密钥不正确')
-    expect((again.host.querySelector('[aria-label="AppSecret"]') as HTMLInputElement).value).toBe('')
+    expect(again.host.querySelector('[aria-label="AppSecret"]')).toBeNull()
     expect(again.host.textContent).not.toContain(APP_SECRET)
     await click(buttonNamed(again.host, '创作'))
     await click(buttonNamed(again.host, '配置'))
@@ -376,8 +402,7 @@ describe('wechat channel pages', () => {
     waiting.forEach(release => { release() })
     await flush()
     expect((again.host.querySelector('[aria-label="作者"]') as HTMLInputElement).value).toBe('水槽')
-    expect(again.host.querySelector('[data-probe="credentials"]')).toBeNull()
-    expect(again.host.textContent).not.toContain('密钥不正确')
+    expect(again.host.querySelector('[data-probe="credentials"]')?.textContent).toContain('密钥不正确')
     expect(studioStorage().getItem(WX_CONFIG_KEY) ?? '').not.toContain('credentials')
   })
 
@@ -395,17 +420,15 @@ describe('wechat channel pages', () => {
       mpAppIdMask: '••••90ab',
       mpSecretMask: '••••wxyz',
     }
+    const roster = [{ id: 'acct-a', label: '公众号', appIdMask: '••••abcd', workCount: 0 }]
     const api = memoryApi([], async (_channel, method, input = '') => {
-      if (method === 'loginStatus') return saved
+      if (method === 'loginStatus') return { ...saved, accounts: roster, accountId: 'acct-a' }
       if (method === 'startLogin') {
-        const body = JSON.parse(input) as { clearCredentials?: boolean; clearMp?: boolean; settings?: { author?: string } }
-        if (body.clearCredentials === true) {
-          return { ...saved, status: 'unconfigured', reason: 'unconfigured', appIdMask: undefined, secretMask: undefined, draftAuthor: body.settings?.author ?? saved.draftAuthor }
-        }
+        const body = JSON.parse(input) as { clearMp?: boolean; settings?: { author?: string } }
         if (body.clearMp === true) {
-          return { ...saved, mpAppIdMask: undefined, mpSecretMask: undefined }
+          return { ...saved, mpAppIdMask: undefined, mpSecretMask: undefined, accounts: roster, accountId: 'acct-a' }
         }
-        return { ...saved, draftAuthor: body.settings?.author ?? saved.draftAuthor }
+        return { ...saved, draftAuthor: body.settings?.author ?? saved.draftAuthor, accounts: roster, accountId: 'acct-a' }
       }
       return { status: 'failed', failure: 'failed' }
     })
@@ -415,33 +438,26 @@ describe('wechat channel pages', () => {
     await click(buttonNamed(view.host, '配置'))
     await flush()
     await typeInto(view.host.querySelector('[aria-label="作者"]'), '厨房')
-    await click(buttonNamed(view.host, '保存'))
+    await click(buttonNamed(view.host, '保存账号'))
     await flush()
     const patched = api.calls.filter(call => call.startsWith('wx:startLogin:')).at(-1) ?? ''
     expect(patched).toContain('厨房')
+    expect(patched).toContain('"op":"update"')
     expect(patched).not.toContain(APP_SECRET)
     expect(patched).not.toContain('wx1234567890abcd')
     expect(patched).not.toContain('contentSourceUrl')
     expect((view.host.querySelector('[aria-label="作者"]') as HTMLInputElement).value).toBe('厨房')
     expect(view.host.querySelector('[data-app-id-mask="••••abcd"]')).toBeTruthy()
+    expect(view.host.querySelector('[aria-label="AppID"]')).toBeNull()
+    await click(view.host.querySelector('[data-action="replace-app-id"]') as HTMLButtonElement)
     await typeInto(view.host.querySelector('[aria-label="AppID"]'), 'wx1234567890abcd')
-    await click(buttonNamed(view.host, '保存'))
+    await click(buttonNamed(view.host, '保存账号'))
     await flush()
-    expect(view.host.querySelector('[data-probe="pair"]')?.textContent).toContain('一起填写')
+    expect(view.host.querySelector('[data-probe="pair"]')?.textContent).toContain('成对填写')
     expect(api.calls.filter(call => call.startsWith('wx:startLogin:'))).toHaveLength(1)
-    await typeInto(view.host.querySelector('[aria-label="AppID"]'), '')
-    await click(view.host.querySelector('[data-action="clear-credentials"]') as HTMLButtonElement)
-    expect(view.host.querySelector('[data-clear="account"]')?.textContent).toContain('去掉已保存')
-    await click(buttonNamed(view.host, '保存'))
-    await flush()
-    const cleared = api.calls.filter(call => call.startsWith('wx:startLogin:')).at(-1) ?? ''
-    expect(cleared).toContain('clearCredentials')
-    expect(cleared).not.toContain(APP_SECRET)
-    expect(view.host.querySelector('[data-app-id-mask]')).toBeNull()
-    expect(view.host.querySelector('[data-secret-mask]')).toBeNull()
     expect(view.host.querySelector('[data-mp-app-id-mask="••••90ab"]')).toBeTruthy()
     await click(view.host.querySelector('[data-action="clear-mini"]') as HTMLButtonElement)
-    await click(buttonNamed(view.host, '保存'))
+    await click(buttonNamed(view.host, '保存小程序'))
     await flush()
     const mini = api.calls.filter(call => call.startsWith('wx:startLogin:')).at(-1) ?? ''
     expect(mini).toContain('clearMp')
