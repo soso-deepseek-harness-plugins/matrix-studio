@@ -13,6 +13,16 @@ export declare const zh: {
     readonly works: "作品";
     readonly channels: "渠道";
     readonly pages: "页面";
+    readonly catalog: "目录";
+    readonly expand: "展开";
+    readonly collapse: "收起";
+    readonly currentWork: "当前作品：";
+    readonly noSelectionShort: "未选择";
+    readonly backToWorks: "作品";
+    readonly workStatus: "状态";
+    readonly statusFilter: "按状态筛选";
+    readonly emptyStatus: "这个状态还没有作品";
+    readonly emptyStatusHint: "再点一次状态卡，回到本渠道的全部作品。";
     readonly configLead: "配置属于这个渠道，不会写进作品状态。";
     readonly discoverLead: "发现用来搜索。这一渠道还没有接入，搜索不会发出外部请求。";
     readonly createLead: "左边是这篇渠道的稿子。点中一块，再在右边说明怎么改。";

@@ -1,4 +1,4 @@
-/** Small stroke icons drawn for the studio. They inherit currentColor. */
+/** Icons for the studio. Utility marks are strokes; domain marks are filled shapes. Both inherit currentColor. */
 import type { ReactNode } from 'react'
 
 export type GlyphName =
@@ -20,34 +20,38 @@ export type GlyphName =
   | 'plug'
   | 'user'
 
-const PATH: Record<GlyphName, ReactNode> = {
+/** Filled domain marks. Lower layers use the same hue at a lower opacity. */
+const FILLED: Partial<Record<GlyphName, ReactNode>> = {
   media: (
     <>
-      <path d="M12 3.5 3.5 8 12 12.5 20.5 8 12 3.5z" />
-      <path d="M3.5 12 12 16.5 20.5 12" />
-      <path d="M3.5 16 12 20.5 20.5 16" />
-    </>
-  ),
-  commerce: (
-    <>
-      <path d="M6.5 8h11l-.8 11.2a1.5 1.5 0 0 1-1.5 1.3H8.8a1.5 1.5 0 0 1-1.5-1.3L6.5 8z" />
-      <path d="M9 8V6.2A3 3 0 0 1 12 3.2 3 3 0 0 1 15 6.2V8" />
-    </>
-  ),
-  office: (
-    <>
-      <rect x="3" y="7" width="18" height="13" rx="2" />
-      <path d="M8 7V5.5A1.5 1.5 0 0 1 9.5 4h5A1.5 1.5 0 0 1 16 5.5V7" />
-      <path d="M3 12.5h18" />
+      <path d="M12 2.15 3.15 6.85 12 11.55 20.85 6.85 12 2.15Z" />
+      <path opacity="0.62" d="M3.15 10.35 12 15.05 20.85 10.35v2.15L12 17.2 3.15 12.5Z" />
+      <path opacity="0.36" d="M3.15 15.05 12 19.75 20.85 15.05v2.15L12 21.9 3.15 17.2Z" />
     </>
   ),
   stock: (
     <>
-      <path d="M4 19V5" />
-      <path d="M4 19h16" />
-      <path d="m7.5 14.5 3.2-4 2.6 2.4L19.5 7" />
+      <path opacity="0.4" d="M4.15 4.3h1.6V18.2h14.2v1.6H4.15Z" />
+      <path opacity="0.28" d="M7.3 17.5 10.7 12.6 13.4 14.7 19.1 8.3v9.2H7.3Z" />
+      <path fill="none" stroke="currentColor" strokeWidth="2.05" strokeLinecap="round" strokeLinejoin="round" d="M7.3 17.2 10.7 12.6 13.4 14.7 19.1 8.3" />
+      <circle cx="19.1" cy="8.3" r="1.5" />
     </>
   ),
+  office: (
+    <>
+      <path fillRule="evenodd" d="M4.15 8.15A1.85 1.85 0 0 1 6 6.3h12a1.85 1.85 0 0 1 1.85 1.85v10.15A1.85 1.85 0 0 1 18 20.15H6a1.85 1.85 0 0 1-1.85-1.85V8.15Zm.15 4.15h15.4v1.7H4.3v-1.7Z" />
+      <path fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" d="M9.15 6.5V5.25A1.55 1.55 0 0 1 10.7 3.7h2.6a1.55 1.55 0 0 1 1.55 1.55V6.5" />
+    </>
+  ),
+  commerce: (
+    <>
+      <path d="M7.15 8.45h9.7l.85 10.35a1.65 1.65 0 0 1-1.64 1.78H7.94a1.65 1.65 0 0 1-1.64-1.78l.85-10.35Z" />
+      <path fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" d="M9.35 8.45V6.55a2.65 2.65 0 0 1 5.3 0v1.9" />
+    </>
+  ),
+}
+
+const PATH: Record<Exclude<GlyphName, 'media' | 'commerce' | 'office' | 'stock'>, ReactNode> = {
   xhs: (
     <>
       <path d="M6 4.5h9.5A2.5 2.5 0 0 1 18 7v12.5H8.5A2.5 2.5 0 0 0 6 22V4.5z" />
@@ -141,6 +145,21 @@ const PATH: Record<GlyphName, ReactNode> = {
 }
 
 export function Glyph({ name, size = 15 }: { name: GlyphName; size?: number }): ReactNode {
+  const painted = FILLED[name]
+  if (painted) {
+    return (
+      <svg
+        className="matrix-studio-glyph"
+        width={size}
+        height={size}
+        viewBox="0 0 24 24"
+        fill="currentColor"
+        aria-hidden="true"
+      >
+        {painted}
+      </svg>
+    )
+  }
   return (
     <svg
       className="matrix-studio-glyph"
@@ -154,7 +173,7 @@ export function Glyph({ name, size = 15 }: { name: GlyphName; size?: number }): 
       strokeLinejoin="round"
       aria-hidden="true"
     >
-      {PATH[name]}
+      {PATH[name as keyof typeof PATH]}
     </svg>
   )
 }

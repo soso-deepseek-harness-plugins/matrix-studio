@@ -103,8 +103,58 @@
       border-color: var(--accent);
     }
     .pill.quiet { color: var(--muted); }
-    .split { display: grid; grid-template-columns: 210px minmax(0, 1fr); min-height: 360px; }
-    .list { padding: 10px; border-right: 1px solid var(--line); display: flex; flex-direction: column; gap: 6px; }
+.split { display: grid; grid-template-columns: 190px minmax(0, 1fr); min-height: 360px; }
+.list { padding: 10px; border-right: 1px solid var(--line); display: flex; flex-direction: column; gap: 6px; }
+.catalog {
+  padding: 12px 10px;
+  border-right: 1px solid var(--line);
+  background: #f0ece4;
+  font-size: 13px;
+}
+.catalog .brand { display: block; margin-bottom: 10px; }
+.catalog ul { list-style: none; margin: 0; padding: 0; }
+.catalog ul ul { padding-left: 14px; margin-top: 2px; }
+.catalog li { margin: 1px 0; }
+.node-leaf {
+  display: block;
+  padding: 4px 8px;
+  border-radius: 8px;
+  color: var(--muted);
+}
+.node-root { padding: 4px 6px; font-weight: 650; }
+.node-root .tag { font-weight: 400; color: var(--muted); font-size: 12px; margin-left: 4px; }
+.node-leaf[aria-current="true"] {
+  background: var(--paper);
+  color: var(--ink);
+  font-weight: 600;
+  box-shadow: 0 0 0 1px var(--line);
+}
+.desk-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 12px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--line);
+}
+.desk-head strong { font-size: 15px; }
+.desk-head .meta { font-size: 12px; }
+.counts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; padding: 12px 16px 0; }
+.count {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 8px 10px;
+  background: #fff;
+  font-size: 13px;
+}
+.count b { display: block; font-size: 18px; font-weight: 600; }
+.count span { color: var(--muted); font-size: 12px; }
+.count[aria-pressed="true"] { border-color: var(--accent); background: var(--pick); }
+.work-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.work-table th, .work-table td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+.work-table th { color: var(--muted); font-weight: 600; font-size: 12px; }
+.table-wrap { padding: 8px 16px 0; }
+.soon { display: grid; place-items: center; min-height: 180px; color: var(--muted); font-weight: 600; }
     .work {
       text-align: left;
       border: 0;
@@ -229,7 +279,8 @@
           <thead><tr><th>定下来的事</th><th>内容</th></tr></thead>
           <tbody>
             <tr><td>座位</td><td>左侧栏一行，中栏整页。不占用会话页签。</td></tr>
-            <tr><td>领域</td><td>多媒体运营可用。电商、办公只显示以后的站名。</td></tr>
+            <tr><td>目录</td><td>中栏左栏，最多三层。展开互不影响，可以同时开着几个领域。</td></tr>
+            <tr><td>领域</td><td>多媒体运营可用。电商、办公、股票只登记，点开显示稍后开放。</td></tr>
             <tr><td>渠道</td><td>一篇作品只属于一个渠道，按该渠道的版式渲染。</td></tr>
             <tr><td>创作</td><td>渲染稿在左，本篇对话在右。选区变成引用，补丁需接受。</td></tr>
             <tr><td>小红书</td><td>安装 CLI / skill，扫码登录，搜索，发布前停一次。</td></tr>
@@ -240,43 +291,81 @@
 
       <section id="shell">
         <h2>界面总览</h2>
-        <p>顶栏是领域和渠道。渠道下面是三页，页名始终可见，当前页用颜色标出。左边是这个渠道的作品，右边是当前页。配置和发现不占用作品状态；只有创作页里的一篇稿子才有「创作中、待确认、已交付、待复核」。</p>
+        <p>中栏分成左右两栏。左栏是目录，最多三层：领域、渠道或站名、三页。四个领域都在第一层，左边缘对齐，缩进只表示层数。右栏是工作区，页头写着当前路径。展开互不影响：同时可以开着几个领域，多媒体运营里也可以同时开着两个渠道的三页。点小三角只展开或收起这一节点，再点一次就收起，工作区不动。点有子节点的领域名同样只展开或收起。点渠道名展开三页并打开它上次的页面，第一次是创作。点第三页只换页。配置和发现不占用作品状态；只有创作页里的一篇稿子才有「创作中、待确认、已交付、待复核」。</p>
         <div class="frame" aria-label="工坊中栏示意">
           <div class="app">
-            <div class="app-bar">
-              <span class="brand">矩阵工坊</span>
-              <button type="button" class="pill" aria-selected="true">多媒体运营</button>
-              <button type="button" class="pill quiet" disabled>电商</button>
-              <button type="button" class="pill quiet" disabled>办公</button>
-            </div>
-            <div class="app-sub">
-              <button type="button" class="pill" aria-selected="true">小红书</button>
-              <button type="button" class="pill">公众号</button>
-              <span class="meta">公众号的三页结构相同，渲染和交付不同</span>
-            </div>
             <div class="split">
-              <div class="list" aria-label="作品">
-                <button type="button" class="work" aria-current="true">先量水槽，再谈除菌<small>创作中 · 小红书</small></button>
-                <button type="button" class="work">通勤包一周<small>待确认</small></button>
-                <button type="button" class="btn" style="margin-top:8px">新作品</button>
+              <div class="catalog" aria-label="目录">
+                <span class="brand">矩阵工坊</span>
+                <ul>
+                  <li class="node-root">▾ 多媒体运营</li>
+                  <li><ul>
+                    <li class="node-root">▸ 公众号</li>
+                    <li><ul>
+                      <li class="node-root">▾ 小红书</li>
+                      <li><ul>
+                        <li><span class="node-leaf">配置</span></li>
+                        <li><span class="node-leaf">发现</span></li>
+                        <li><span class="node-leaf" aria-current="true">● 创作</span></li>
+                      </ul></li>
+                    </ul></li>
+                  </ul></li>
+                  <li class="node-root">▸ 股票</li>
+                  <li class="node-root">▸ 办公</li>
+                  <li class="node-root">▸ 电商</li>
+                </ul>
               </div>
-              <div class="desk">
-                <div class="pages">
-                  <span>配置</span>
-                  <span>发现</span>
-                  <span aria-current="true">创作</span>
+              <div class="desk" style="padding:0">
+                <div class="desk-head">
+                  <strong>多媒体运营 / 小红书 / 创作</strong>
+                  <span class="meta">把一篇稿子从发现走到交付</span>
+                  <button type="button" class="btn primary" style="margin-left:auto">新作品</button>
                 </div>
-                <div class="card">
-                  <strong>先量水槽，再谈除菌</strong>
-                  <span class="meta">停在创作。右边会换成渲染稿和对话。</span>
-                  <div class="row"><span>渠道</span><span>小红书</span></div>
-                  <div class="row"><span>状态</span><span>创作中</span></div>
+                <div class="counts">
+                  <div class="count"><b>2</b><span>创作中</span></div>
+                  <div class="count"><b>1</b><span>待确认</span></div>
+                  <div class="count"><b>0</b><span>已交付</span></div>
+                  <div class="count"><b>0</b><span>待复核</span></div>
                 </div>
+                <div class="table-wrap">
+                  <table class="work-table">
+                    <thead><tr><th>名称</th><th>状态</th></tr></thead>
+                    <tbody>
+                      <tr><td><strong>先量水槽</strong></td><td>创作中</td></tr>
+                      <tr><td><strong>通勤包一周</strong></td><td>待确认</td></tr>
+                    </tbody>
+                  </table>
+                </div>
+                <p class="frame-note" style="padding:12px 16px 16px">点状态卡只筛本渠道的表，再点一次恢复全部。打开一篇之后，右栏换成这篇的创作画布，目录不动；点「作品」回到这张表，选中保留。</p>
               </div>
             </div>
           </div>
         </div>
-        <p class="frame-note">窄屏时作品列表改到工作区上方，三页名称保持可见。电商和办公可以点开看站名，不能新建作品。</p>
+        <div class="frame" aria-label="未开通领域的示意">
+          <div class="app">
+            <div class="split">
+              <div class="catalog" aria-label="目录">
+                <ul>
+                  <li class="node-root">▾ 办公</li>
+                  <li><ul>
+                    <li><span class="node-leaf" aria-current="true">● 素材入库</span></li>
+                    <li><span class="node-leaf">要点提炼</span></li>
+                    <li><span class="node-leaf">文稿</span></li>
+                    <li><span class="node-leaf">演示结构</span></li>
+                    <li><span class="node-leaf">导出</span></li>
+                  </ul></li>
+                  <li class="node-root">▸ 电商</li>
+                  <li class="node-root">▸ 多媒体运营</li>
+                </ul>
+              </div>
+              <div class="desk" style="padding:0">
+                <div class="desk-head"><strong>办公 / 素材入库</strong></div>
+                <div class="soon">稍后开放</div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <p class="frame-note">窄于 720px 时，目录变成工作区上方的横条，页头的路径仍在。股票没有第二层；办公和电商第二层是已登记的站名，站名没有第三层，也不能新建作品。</p>
       </section>
 
       <section id="config">
@@ -325,7 +414,8 @@
         <div class="frame">
           <div class="app">
             <div class="app-bar">
-              <span class="brand">发现</span>
+              <span class="brand">多媒体运营 / 小红书 / 发现</span>
+              <span class="meta">当前作品：先量水槽，再谈除菌</span>
               <span class="meta">要求：给父母挑洗碗机，想看真实差评</span>
             </div>
             <div class="desk">
@@ -337,7 +427,7 @@
             </div>
           </div>
         </div>
-        <p class="frame-note">互动数字是界面示意。搜索结果必须带来源和时间，正文进证据之后才能被稿子引用。</p>
+        <p class="frame-note">发现和配置占用整个右栏，不侧挂作品表。页头写出当前作品标题；没有选中时写「未选择」。搜索框只在发现页。</p>
       </section>
 
       <section id="canvas">
@@ -346,7 +436,8 @@
         <div class="frame">
           <div class="app" id="demo">
             <div class="app-bar">
-              <span class="brand">创作</span>
+              <span class="brand">← 作品　先量水槽，再谈除菌</span>
+              <span class="meta">创作中 · 小红书</span>
               <button type="button" class="pill" id="demo-xhs" aria-selected="true">小红书</button>
               <button type="button" class="pill" id="demo-wx" aria-selected="false">公众号</button>
               <span class="meta">点一段，再告诉右边怎么改</span>
@@ -391,7 +482,7 @@
             </div>
           </div>
         </div>
-        <p class="frame-note">上面这段可以操作。替换文案是预先写好的示意，用来说明接受前稿子不变。</p>
+        <p class="frame-note">打开一篇之后，右栏整块换成这张画布，目录不动。「作品」按钮回到本渠道的表，选中保留。上面这段可以操作。替换文案是预先写好的示意，用来说明接受前稿子不变。</p>
       </section>
 
       <section id="flows">
@@ -443,7 +534,7 @@
         <p>插件分成宿主和网页两端，沿用现有宿主插件的装法：<span class="mono">cordis.patch.yml</span> 插入宿主，<span class="mono">dsh.client</span> 注册中栏。两端只共享类型。样式使用宿主的主题变量，文案提供中文和英文。</p>
         <div class="arch" aria-label="分层">
           <div class="arch-row">
-            <div class="node"><strong>中栏界面</strong>领域与渠道、三页、渲染器、选区、本篇对话</div>
+            <div class="node"><strong>中栏界面</strong>目录树、左右工作区、渲染器、选区、本篇对话</div>
             <div class="node"><strong>作品库</strong>块、修订号、证据、绑定的会话编号</div>
             <div class="node"><strong>密钥库</strong>公众号密钥。文件权限收紧，不进模型上下文</div>
           </div>

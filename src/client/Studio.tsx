@@ -1,12 +1,14 @@
 /**
  * Centre-column shell. It does not read a chat session: the left-sidebar row
- * opens this panel on its own. Config and discover are page state, not work state.
+ * opens this panel on its own. The catalog on the left is a tree of at most three
+ * levels; the workspace on the right shows one page of the selected node.
+ * Config and discover are page state, not work state.
  */
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import type { AdapterFailure, AdapterNote, AdapterOutcome } from '../shared/adapter.js'
 import { evidenceFromArticle } from '../channels/wx/articles.js'
 import { evidenceFromNote, sortByEngagement } from '../channels/xhs/notes.js'
-import { domains, type ChannelId, type DomainId, type PageId } from '../shared/domain.js'
+import { domains, PAGES, type ChannelId, type Domain, type DomainId, type PageId } from '../shared/domain.js'
 import type { AcceptOutcome } from '../shared/patch.js'
 import { createWorkId, WORK_TITLE_MAX, type Evidence, type Patch, type Work, type WorkStatus } from '../shared/work.js'
 import type { StudioApi } from './api.js'
@@ -62,6 +64,41 @@ const STATUS_LABEL: Record<WorkStatus, StudioKey> = {
   待复核: 'statusReview',
 }
 
+/** Counting and filtering order for the work board. */
+const STATUS_ORDER: readonly WorkStatus[] = ['创作中', '待确认', '已交付', '待复核']
+
+/**
+ * Catalog display order. The registry keeps its own order; the shell reads
+ * `domains` by id so a missing entry simply does not render.
+ */
+const DOMAIN_ORDER: readonly DomainId[] = ['media', 'stock', 'office', 'commerce']
+
+function domainInOrder(id: DomainId): Domain | undefined {
+  return domains.find(item => item.id === id)
+}
+
+/** The domain a channel belongs to. The catalog only shows channels under their own domain. */
+function domainOfChannel(channel: ChannelId): DomainId | undefined {
+  return domains.find(item => item.channels.includes(channel))?.id
+}
+
+/** Expanding a node leaves its siblings alone. */
+function toggled<T>(list: readonly T[], item: T): readonly T[] {
+  return list.includes(item) ? list.filter(entry => entry !== item) : [...list, item]
+}
+
+function withItem<T>(list: readonly T[], item: T): readonly T[] {
+  return list.includes(item) ? list : [...list, item]
+}
+
+/** Where the workspace is. A channel node carries a page; a stage node does not. */
+interface Space {
+  domain: DomainId
+  channel?: ChannelId
+  stage?: string
+  page?: PageId
+}
+
 export interface StudioProps {
   t: Translate
   api: StudioApi
@@ -89,9 +126,16 @@ export function Studio({ t, api, host, width }: StudioProps): ReactNode {
   const rootRef = useRef<HTMLDivElement>(null)
   const measured = useWidth(rootRef, width)
   const layout: StudioLayout = layoutForWidth(width ?? measured)
-  const [domainId, setDomainId] = useState<DomainId>('media')
-  const [channel, setChannel] = useState<ChannelId>('xhs')
-  const [page, setPage] = useState<PageId>('create')
+  /** Where the workspace is. `space` is the one node the workspace shows. */
+  const [space, setSpace] = useState<Space>({ domain: 'media', channel: 'xhs', page: 'create' })
+  /** Expanded nodes. Domains and channels open independently; opening one leaves the others alone. */
+  const [openDomains, setOpenDomains] = useState<readonly DomainId[]>(['media'])
+  const [openChannels, setOpenChannels] = useState<readonly ChannelId[]>(['xhs'])
+  /** The page each channel was last left on. A channel not opened yet starts on 创作. */
+  const [lastPage, setLastPage] = useState<Partial<Record<ChannelId, PageId>>>({})
+  /** Whether the creation canvas replaces the work table. Never written onto a work. */
+  const [canvasOpen, setCanvasOpen] = useState(false)
+  const [statusFilter, setStatusFilter] = useState<WorkStatus | undefined>(undefined)
   const [works, setWorks] = useState<Work[]>([])
   const [errors, setErrors] = useState<{ id: string; message: string }[]>([])
   const [loading, setLoading] = useState(true)
@@ -101,10 +145,14 @@ export function Studio({ t, api, host, width }: StudioProps): ReactNode {
   const [draftTitle, setDraftTitle] = useState('')
   const [confirmId, setConfirmId] = useState<string | undefined>(undefined)
   const busy = useRef(false)
-  const domain = domains.find(item => item.id === domainId)
-  const visible = works.filter(work => work.channel === channel)
+  const domain = domains.find(item => item.id === space.domain)
+  const channel = space.channel
+  const page = channel === undefined ? undefined : space.page
+  const visible = channel === undefined ? [] : works.filter(work => work.channel === channel)
   const selected = visible.find(work => work.id === selectedId)
-  const unboundId = page === 'create' && selected !== undefined && selected.sessionId === undefined
+  const listed = statusFilter === undefined ? visible : visible.filter(work => work.status === statusFilter)
+  const canvas = canvasOpen && page === 'create' && selected !== undefined
+  const unboundId = canvas && selected !== undefined && selected.sessionId === undefined
     ? selected.id
     : undefined
 
@@ -142,7 +190,7 @@ export function Studio({ t, api, host, width }: StudioProps): ReactNode {
   const activeDomain = domain
 
   async function create(): Promise<void> {
-    if (!activeDomain.enabled) return
+    if (!activeDomain.enabled || channel === undefined) return
     setNotice(undefined)
     try {
       const work = await api.createWork(channel)
@@ -150,6 +198,7 @@ export function Studio({ t, api, host, width }: StudioProps): ReactNode {
       setSelectedId(work.id)
       setEditingId(undefined)
       setConfirmId(undefined)
+      setCanvasOpen(true)
     } catch {
       setNotice(t('createFailed'))
     }
@@ -162,18 +211,62 @@ export function Studio({ t, api, host, width }: StudioProps): ReactNode {
     setWorks(current => current.map(item => item.id === work.id ? work : item))
   }
 
-  function chooseChannel(next: ChannelId): void {
-    setChannel(next)
+  /** Move to a channel. A work stays selected only when it belongs to that channel. */
+  function openChannelOf(next: ChannelId): void {
+    const nextDomain = domainOfChannel(next)
+    setSpace(current => ({
+      domain: nextDomain ?? current.domain,
+      channel: next,
+      page: lastPage[next] ?? 'create',
+    }))
+    setOpenChannels(current => withItem(current, next))
     setEditingId(undefined)
     setConfirmId(undefined)
-    setSelectedId(current => {
-      const work = works.find(item => item.id === current)
-      return work?.channel === next ? current : undefined
-    })
+    setStatusFilter(undefined)
+    const kept = works.find(item => item.id === selectedId)
+    if (kept?.channel !== next) {
+      setSelectedId(undefined)
+      setCanvasOpen(false)
+    }
   }
 
-  function chooseDomain(next: DomainId): void {
-    setDomainId(next)
+  /** A node with children only expands or collapses. The workspace stays put. */
+  function toggleDomain(id: DomainId): void {
+    setOpenDomains(current => toggled(current, id))
+  }
+
+  /** The pages of one channel expand on their own; other channels keep their state. */
+  function toggleChannel(id: ChannelId): void {
+    setOpenChannels(current => toggled(current, id))
+  }
+
+  /**
+   * Level-1 row: a node with children toggles. A node without children has
+   * nothing to expand, so it moves the workspace to its later notice.
+   */
+  function chooseDomain(next: Domain | undefined, id: DomainId): void {
+    const hasChildren = next !== undefined && (next.channels.length > 0 || next.stages.length > 0)
+    if (hasChildren) {
+      toggleDomain(id)
+      return
+    }
+    setSpace({ domain: id })
+    setEditingId(undefined)
+    setConfirmId(undefined)
+    setCanvasOpen(false)
+  }
+
+  function openStage(next: DomainId, stage: string): void {
+    setSpace({ domain: next, stage })
+    setEditingId(undefined)
+    setConfirmId(undefined)
+    setCanvasOpen(false)
+  }
+
+  function openPage(next: PageId): void {
+    if (channel === undefined) return
+    setSpace(current => ({ ...current, page: next }))
+    setLastPage(current => ({ ...current, [channel]: next }))
     setEditingId(undefined)
     setConfirmId(undefined)
   }
@@ -182,6 +275,20 @@ export function Studio({ t, api, host, width }: StudioProps): ReactNode {
     if (editingId !== undefined && editingId !== id) setEditingId(undefined)
     if (confirmId !== undefined && confirmId !== id) setConfirmId(undefined)
     setSelectedId(id)
+  }
+
+  /** Opening a work replaces the table with its canvas; the catalog stays where it is. */
+  function openCanvas(id: string): void {
+    selectWork(id)
+    setCanvasOpen(true)
+  }
+
+  function closeCanvas(): void {
+    setCanvasOpen(false)
+  }
+
+  function chooseStatus(status: WorkStatus): void {
+    setStatusFilter(current => current === status ? undefined : status)
   }
 
   function beginEdit(work: Work): void {
@@ -251,7 +358,13 @@ export function Studio({ t, api, host, width }: StudioProps): ReactNode {
     setSelectedId(work.id)
     setEditingId(undefined)
     setConfirmId(undefined)
-    setPage('create')
+    setCanvasOpen(true)
+    const next = work.channel
+    const nextDomain = domainOfChannel(next)
+    setSpace(current => ({ domain: nextDomain ?? current.domain, channel: next, page: 'create' }))
+    setLastPage(current => ({ ...current, [next]: 'create' }))
+    if (nextDomain !== undefined) setOpenDomains(current => withItem(current, nextDomain))
+    setOpenChannels(current => withItem(current, next))
   }
 
   async function acceptBlock(workId: string, patch: Patch): Promise<AcceptOutcome> {
@@ -276,6 +389,7 @@ export function Studio({ t, api, host, width }: StudioProps): ReactNode {
   }
 
   const rootClass = host === 'main' ? 'matrix-studio matrix-studio-main' : 'matrix-studio'
+  const path = spacePath(t, space, activeDomain)
   return (
     <div
       ref={rootRef}
@@ -283,63 +397,284 @@ export function Studio({ t, api, host, width }: StudioProps): ReactNode {
       data-studio="shell"
       data-layout={layout}
       data-domain={activeDomain.id}
+      data-space-channel={channel ?? 'none'}
+      data-space-page={page ?? 'none'}
       data-session="none"
     >
-      <div className="matrix-studio-bar">
-        <span className="matrix-studio-brand">
-          <span className="matrix-studio-logo" aria-hidden="true"><StudioIcon size={15} /></span>
-          {t('panel')}
-        </span>
-        <div className="matrix-studio-domains" role="tablist" aria-label={t('panel')}>
-          {domains.map(item => (
-            <button
-              key={item.id}
-              type="button"
-              role="tab"
-              data-enabled={item.enabled ? 'true' : 'false'}
-              aria-selected={item.id === activeDomain.id}
-              onClick={() => { chooseDomain(item.id) }}
-            >
-              <Glyph name={DOMAIN_GLYPH[item.id]} />
-              {t(DOMAIN_LABEL[item.id])}
-            </button>
-          ))}
+      <div className="matrix-studio-shell">
+        <Catalog
+          t={t}
+          space={space}
+          openDomains={openDomains}
+          openChannels={openChannels}
+          domainsInOrder={DOMAIN_ORDER.map(domainInOrder).filter((item): item is Domain => item !== undefined)}
+          onDomain={chooseDomain}
+          onToggleDomain={toggleDomain}
+          onChannel={openChannelOf}
+          onToggleChannel={toggleChannel}
+          onStage={openStage}
+          onPage={openPage}
+        />
+        <div className="matrix-studio-desk">
+          <WorkspaceHeader
+            t={t}
+            path={path}
+            selected={selected}
+            page={page}
+            canvas={canvas}
+            enabled={activeDomain.enabled && channel !== undefined}
+            onBack={closeCanvas}
+            onCreate={() => { void create() }}
+          />
+          {activeDomain.enabled ? (
+            <EnabledDomain
+              t={t}
+              api={api}
+              channel={channel}
+              page={page}
+              canvas={canvas}
+              listed={listed}
+              counts={statusCounts(visible)}
+              statusFilter={statusFilter}
+              selected={selected}
+              selectedId={selectedId}
+              loading={loading}
+              errors={errors}
+              notice={notice}
+              onPage={openPage}
+              onOpen={openCanvas}
+              onStatus={chooseStatus}
+              onKeep={keepEvidence}
+              onAccept={acceptBlock}
+              onReplace={replaceWork}
+              onAdopt={adoptWork}
+              controls={workControls}
+            />
+          ) : (
+            <section className="matrix-studio-soon" data-domain-state="soon">
+              <div className="matrix-studio-soon-hero">
+                <span className="matrix-studio-soon-mark" data-tone={activeDomain.id} aria-hidden="true">
+                  <Glyph name={DOMAIN_GLYPH[activeDomain.id]} size={22} />
+                </span>
+                <p className="matrix-studio-soon-title">{t('comingSoon')}</p>
+              </div>
+            </section>
+          )}
         </div>
       </div>
-      {activeDomain.enabled ? (
-        <EnabledDomain
-          t={t}
-          api={api}
-          channel={channel}
-          page={page}
-          visible={visible}
-          selected={selected}
-          selectedId={selectedId}
-          channels={activeDomain.channels}
-          loading={loading}
-          errors={errors}
-          notice={notice}
-          onChannel={chooseChannel}
-          onPage={setPage}
-          onSelect={selectWork}
-          onCreate={() => { void create() }}
-          onKeep={keepEvidence}
-          onAccept={acceptBlock}
-          onReplace={replaceWork}
-          onAdopt={adoptWork}
-          controls={workControls}
-        />
-      ) : (
-        <section className="matrix-studio-soon" data-domain-state="soon">
-          <div className="matrix-studio-soon-hero">
-            <span className="matrix-studio-soon-mark" aria-hidden="true">
-              <Glyph name={DOMAIN_GLYPH[activeDomain.id]} size={22} />
-            </span>
-            <p className="matrix-studio-soon-title">{t('comingSoon')}</p>
-          </div>
-        </section>
-      )}
     </div>
+  )
+}
+
+/** The header path, e.g. 多媒体运营 / 小红书 / 创作. */
+function spacePath(t: Translate, space: Space, domain: Domain): string[] {
+  const parts: string[] = [t(DOMAIN_LABEL[domain.id])]
+  if (space.channel !== undefined) parts.push(t(CHANNEL_LABEL[space.channel]))
+  if (space.stage !== undefined) parts.push(t(space.stage as StudioKey))
+  if (space.page !== undefined) parts.push(t(PAGE_LABEL[space.page]))
+  return parts
+}
+
+function statusCounts(works: readonly Work[]): Record<WorkStatus, number> {
+  const counts: Record<WorkStatus, number> = { 创作中: 0, 待确认: 0, 已交付: 0, 待复核: 0 }
+  for (const work of works) counts[work.status] += 1
+  return counts
+}
+
+function Catalog({
+  t, space, openDomains, openChannels, domainsInOrder, onDomain, onToggleDomain, onChannel, onToggleChannel, onStage, onPage,
+}: {
+  t: Translate
+  space: Space
+  openDomains: readonly DomainId[]
+  openChannels: readonly ChannelId[]
+  domainsInOrder: readonly Domain[]
+  onDomain: (next: Domain | undefined, id: DomainId) => void
+  onToggleDomain: (id: DomainId) => void
+  onChannel: (channel: ChannelId) => void
+  onToggleChannel: (channel: ChannelId) => void
+  onStage: (domain: DomainId, stage: string) => void
+  onPage: (page: PageId) => void
+}): ReactNode {
+  return (
+    <nav className="matrix-studio-catalog" aria-label={t('catalog')} data-catalog="tree">
+      <span className="matrix-studio-brand">
+        <span className="matrix-studio-logo" aria-hidden="true"><StudioIcon size={15} /></span>
+        {t('panel')}
+      </span>
+      <ul className="matrix-studio-tree" role="tree" aria-label={t('catalog')}>
+        {domainsInOrder.map(item => {
+          const open = openDomains.includes(item.id)
+          const current = space.domain === item.id && space.channel === undefined && space.stage === undefined
+          const hasChildren = item.channels.length > 0 || item.stages.length > 0
+          return (
+            <li key={item.id} role="treeitem" aria-expanded={hasChildren ? open : undefined} data-node={item.id} data-enabled={item.enabled ? 'true' : 'false'}>
+              <div className="matrix-studio-row" data-level="1">
+                {hasChildren ? (
+                  <Caret
+                    open={open}
+                    label={`${open ? t('collapse') : t('expand')}${t(DOMAIN_LABEL[item.id])}`}
+                    onToggle={() => { onToggleDomain(item.id) }}
+                    dataToggle={item.id}
+                  />
+                ) : <span className="matrix-studio-caret-space" aria-hidden="true" />}
+                <button
+                  type="button"
+                  className="matrix-studio-node"
+                  data-level="1"
+                  data-domain-node={item.id}
+                  data-enabled={item.enabled ? 'true' : 'false'}
+                  aria-current={current ? 'true' : undefined}
+                  onClick={() => { onDomain(item, item.id) }}
+                >
+                  <Glyph name={DOMAIN_GLYPH[item.id]} />
+                  {t(DOMAIN_LABEL[item.id])}
+                </button>
+              </div>
+              {open ? (
+                <ul role="group">
+                  {item.enabled
+                    ? item.channels.map(id => {
+                      const channelOpen = openChannels.includes(id)
+                      const active = space.channel === id && space.page !== undefined
+                      return (
+                        <li key={id} role="treeitem" aria-expanded={channelOpen} data-node={id}>
+                          <div className="matrix-studio-row" data-level="2">
+                            <Caret
+                              open={channelOpen}
+                              label={`${channelOpen ? t('collapse') : t('expand')}${t(CHANNEL_LABEL[id])}`}
+                              onToggle={() => { onToggleChannel(id) }}
+                              dataToggle={id}
+                            />
+                            <button
+                              type="button"
+                              className="matrix-studio-node"
+                              data-level="2"
+                              data-channel={id}
+                              aria-current={active ? 'true' : undefined}
+                              onClick={() => { onChannel(id) }}
+                            >
+                              <Glyph name={CHANNEL_GLYPH[id]} />
+                              {t(CHANNEL_LABEL[id])}
+                            </button>
+                          </div>
+                          {channelOpen ? (
+                            <ul role="group">
+                              {PAGES.map(next => (
+                                <li key={next} role="treeitem" data-node={next}>
+                                  <div className="matrix-studio-row" data-level="3">
+                                    <span className="matrix-studio-caret-space" aria-hidden="true" />
+                                    <button
+                                      type="button"
+                                      className="matrix-studio-node matrix-studio-leaf"
+                                      data-level="3"
+                                      data-page-tab={next}
+                                      aria-current={space.page === next ? 'true' : undefined}
+                                      onClick={() => { onPage(next) }}
+                                    >
+                                      <Glyph name={PAGE_GLYPH[next]} />
+                                      {t(PAGE_LABEL[next])}
+                                    </button>
+                                  </div>
+                                </li>
+                              ))}
+                            </ul>
+                          ) : null}
+                        </li>
+                      )
+                    })
+                    : item.stages.map(stage => (
+                      <li key={stage} role="treeitem" data-node={stage}>
+                        <div className="matrix-studio-row" data-level="2">
+                          <span className="matrix-studio-caret-space" aria-hidden="true" />
+                          <button
+                            type="button"
+                            className="matrix-studio-node matrix-studio-leaf"
+                            data-level="2"
+                            data-stage={stage}
+                            data-enabled="false"
+                            aria-current={space.domain === item.id && space.stage === stage ? 'true' : undefined}
+                            onClick={() => { onStage(item.id, stage) }}
+                          >
+                            {t(stage as StudioKey)}
+                          </button>
+                        </div>
+                      </li>
+                    ))}
+                </ul>
+              ) : null}
+            </li>
+          )
+        })}
+      </ul>
+    </nav>
+  )
+}
+
+/** The disclosure triangle. It toggles its own node only and never moves the workspace. */
+function Caret({
+  open, label, onToggle, dataToggle,
+}: {
+  open: boolean
+  label: string
+  onToggle: () => void
+  dataToggle: string
+}): ReactNode {
+  return (
+    <button
+      type="button"
+      className="matrix-studio-caret"
+      data-open={open ? 'true' : 'false'}
+      data-toggle={dataToggle}
+      aria-expanded={open}
+      aria-label={label}
+      onClick={onToggle}
+    />
+  )
+}
+
+function WorkspaceHeader({
+  t, path, selected, page, canvas, enabled, onBack, onCreate,
+}: {
+  t: Translate
+  path: string[]
+  selected: Work | undefined
+  page: PageId | undefined
+  canvas: boolean
+  enabled: boolean
+  onBack: () => void
+  onCreate: () => void
+}): ReactNode {
+  const title = selected === undefined
+    ? t('noSelectionShort')
+    : selected.title.length > 0 ? selected.title : t('untitled')
+  return (
+    <header className="matrix-studio-head" data-head="workspace">
+      {canvas ? (
+        <button type="button" className="matrix-studio-back" data-action="back-to-works" onClick={onBack}>
+          ← {t('backToWorks')}
+        </button>
+      ) : null}
+      <p className="matrix-studio-path" data-path={path.join(' / ')}>
+        {path.map((part, index) => (
+          <span key={`${part}-${index}`}>
+            {index > 0 ? <span className="matrix-studio-slash" aria-hidden="true"> / </span> : null}
+            {part}
+          </span>
+        ))}
+      </p>
+      {page === 'discover' ? (
+        <span className="matrix-studio-current" data-current-work={selected?.id ?? ''}>
+          {t('currentWork')}{title}
+        </span>
+      ) : null}
+      {enabled && page === 'create' && !canvas ? (
+        <button type="button" className="matrix-studio-primary matrix-studio-head-new" data-action="new-work" onClick={onCreate}>
+          <Glyph name="plus" />
+          {t('newWork')}
+        </button>
+      ) : null}
+    </header>
   )
 }
 
@@ -359,19 +694,20 @@ interface WorkControls {
 interface EnabledProps {
   t: Translate
   api: StudioApi
-  channel: ChannelId
-  page: PageId
-  visible: Work[]
+  channel: ChannelId | undefined
+  page: PageId | undefined
+  canvas: boolean
+  listed: Work[]
+  counts: Record<WorkStatus, number>
+  statusFilter: WorkStatus | undefined
   selected: Work | undefined
   selectedId: string | undefined
-  channels: readonly ChannelId[]
   loading: boolean
   errors: { id: string; message: string }[]
   notice: string | undefined
-  onChannel: (channel: ChannelId) => void
   onPage: (page: PageId) => void
-  onSelect: (id: string) => void
-  onCreate: () => void
+  onOpen: (id: string) => void
+  onStatus: (status: WorkStatus) => void
   onKeep: (evidence: Evidence) => Promise<void>
   onAccept: (workId: string, patch: Patch) => Promise<AcceptOutcome>
   onReplace: (work: Work) => void
@@ -379,101 +715,122 @@ interface EnabledProps {
   controls: WorkControls
 }
 
+/**
+ * The workspace. Creation shows the channel work board until a work is opened,
+ * then its canvas. Discover and config use the whole column and show no board.
+ */
 function EnabledDomain(props: EnabledProps): ReactNode {
-  const { t, channel, page, visible, selected, loading, errors, notice } = props
+  const { t, channel, page, canvas, selected, loading, errors, notice } = props
+  if (channel === undefined || page === undefined) return null
+  if (page === 'create' && !canvas) {
+    return (
+      <WorkBoard
+        t={t}
+        works={props.listed}
+        counts={props.counts}
+        statusFilter={props.statusFilter}
+        selectedId={props.selectedId}
+        loading={loading}
+        errors={errors}
+        notice={notice}
+        onOpen={props.onOpen}
+        onStatus={props.onStatus}
+        controls={props.controls}
+      />
+    )
+  }
   return (
-    <div className="matrix-studio-split">
-      <div className="matrix-studio-list">
-        <div className="matrix-studio-sub" role="tablist" aria-label={t('channels')}>
-          {props.channels.map(item => (
-            <button
-              key={item}
-              type="button"
-              role="tab"
-              data-channel={item}
-              aria-selected={item === channel}
-              onClick={() => { props.onChannel(item) }}
-            >
-              <Glyph name={CHANNEL_GLYPH[item]} />
-              {t(CHANNEL_LABEL[item])}
-            </button>
-          ))}
-        </div>
-        <div className="matrix-studio-list-head">
-          <span>{t('works')}</span>
-          {loading ? null : <span className="matrix-studio-count">{visible.length}</span>}
-        </div>
-        <div className="matrix-studio-list-body">
-          {loading ? <p className="matrix-studio-muted">{t('loading')}</p> : null}
-          {loading ? (
-            <div className="matrix-studio-skeletons" aria-hidden="true">
-              <span /><span /><span />
-            </div>
-          ) : null}
-          {errors.map(error => (
-            <Alert key={error.id}>{t('corruptWork', { id: error.id })}</Alert>
-          ))}
-          {notice !== undefined ? <Alert>{notice}</Alert> : null}
-          {!loading && visible.length === 0 ? (
-            <div className="matrix-studio-empty">
-              <span className="matrix-studio-empty-mark" aria-hidden="true"><Glyph name="file" size={20} /></span>
-              <p className="matrix-studio-muted" data-empty="works">{t('emptyWorks')}</p>
-              <p className="matrix-studio-hint">{t('emptyWorksHint')}</p>
-            </div>
-          ) : null}
-          {visible.length > 0 ? (
-            <div role="list" aria-label={t('works')}>
-              {visible.map(work => (
-                <WorkRow
-                  key={work.id}
-                  t={t}
-                  work={work}
-                  selected={work.id === props.selectedId}
-                  controls={props.controls}
-                  onSelect={() => { props.onSelect(work.id) }}
-                />
-              ))}
-            </div>
-          ) : null}
-        </div>
-        {loading ? null : (
-          <button type="button" className="matrix-studio-primary matrix-studio-new" onClick={props.onCreate}>
-            <Glyph name="plus" />
-            {t('newWork')}
+    <PageBody
+      t={t}
+      api={props.api}
+      channel={channel}
+      page={page}
+      selected={selected}
+      controls={props.controls}
+      onKeep={props.onKeep}
+      onAccept={props.onAccept}
+      onPage={props.onPage}
+      onReplace={props.onReplace}
+      onAdopt={props.onAdopt}
+    />
+  )
+}
+
+function WorkBoard({
+  t, works, counts, statusFilter, selectedId, loading, errors, notice, onOpen, onStatus, controls,
+}: {
+  t: Translate
+  works: Work[]
+  counts: Record<WorkStatus, number>
+  statusFilter: WorkStatus | undefined
+  selectedId: string | undefined
+  loading: boolean
+  errors: { id: string; message: string }[]
+  notice: string | undefined
+  onOpen: (id: string) => void
+  onStatus: (status: WorkStatus) => void
+  controls: WorkControls
+}): ReactNode {
+  return (
+    <section className="matrix-studio-page matrix-studio-board" data-page="create" data-board="works">
+      <div className="matrix-studio-counts-cards" role="group" aria-label={t('statusFilter')}>
+        {STATUS_ORDER.map(status => (
+          <button
+            key={status}
+            type="button"
+            className="matrix-studio-card"
+            data-status-card={status}
+            aria-pressed={statusFilter === status}
+            onClick={() => { onStatus(status) }}
+          >
+            <span className="matrix-studio-count">{counts[status]}</span>
+            <span className="matrix-studio-dot" aria-hidden="true" data-status={status} />
+            <span>{t(STATUS_LABEL[status])}</span>
           </button>
-        )}
+        ))}
       </div>
-      <div className="matrix-studio-desk">
-        <div className="matrix-studio-pages" role="tablist" aria-label={t('pages')}>
-          {(['config', 'discover', 'create'] as const).map(item => (
-            <button
-              key={item}
-              type="button"
-              role="tab"
-              data-page-tab={item}
-              aria-selected={item === page}
-              onClick={() => { props.onPage(item) }}
-            >
-              <Glyph name={PAGE_GLYPH[item]} />
-              {t(PAGE_LABEL[item])}
-            </button>
-          ))}
+      {notice !== undefined ? <Alert>{notice}</Alert> : null}
+      {errors.map(error => (
+        <Alert key={error.id}>{t('corruptWork', { id: error.id })}</Alert>
+      ))}
+      {loading ? <p className="matrix-studio-muted">{t('loading')}</p> : null}
+      {loading ? (
+        <div className="matrix-studio-skeletons" aria-hidden="true">
+          <span /><span /><span />
         </div>
-        <PageBody
-          t={t}
-          api={props.api}
-          channel={channel}
-          page={page}
-          selected={selected}
-          controls={props.controls}
-          onKeep={props.onKeep}
-          onAccept={props.onAccept}
-          onPage={props.onPage}
-          onReplace={props.onReplace}
-          onAdopt={props.onAdopt}
-        />
-      </div>
-    </div>
+      ) : null}
+      {!loading && works.length === 0 ? (
+        <div className="matrix-studio-empty">
+          <span className="matrix-studio-empty-mark" aria-hidden="true"><Glyph name="file" size={20} /></span>
+          <p className="matrix-studio-muted" data-empty="works">
+            {statusFilter === undefined ? t('emptyWorks') : t('emptyStatus')}
+          </p>
+          <p className="matrix-studio-hint">{statusFilter === undefined ? t('emptyWorksHint') : t('emptyStatusHint')}</p>
+        </div>
+      ) : null}
+      {works.length > 0 ? (
+        <table className="matrix-studio-table">
+          <thead>
+            <tr>
+              <th scope="col">{t('workTitle')}</th>
+              <th scope="col">{t('workStatus')}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {works.map(work => (
+              <WorkRow
+                key={work.id}
+                t={t}
+                work={work}
+                selected={work.id === selectedId}
+                controls={controls}
+                onOpen={() => { onOpen(work.id) }}
+              />
+            ))}
+          </tbody>
+        </table>
+      ) : null}
+    </section>
   )
 }
 
@@ -567,70 +924,72 @@ function PageBody({
 }
 
 function WorkRow({
-  t, work, selected, controls, onSelect,
+  t, work, selected, controls, onOpen,
 }: {
   t: Translate
   work: Work
   selected: boolean
   controls: WorkControls
-  onSelect: () => void
+  onOpen: () => void
 }): ReactNode {
   const editing = controls.editingId === work.id
   const title = work.title.length > 0 ? work.title : t('untitled')
   if (editing) {
     return (
-      <form
-        role="listitem"
-        className="matrix-studio-rename"
-        data-editing={work.id}
-        onSubmit={event => {
-          event.preventDefault()
-          controls.onSaveTitle()
-        }}
-      >
-        <input
-          aria-label={t('workTitle')}
-          placeholder={t('untitled')}
-          maxLength={WORK_TITLE_MAX}
-          value={controls.draftTitle}
-          autoFocus
-          onChange={event => { controls.onDraftTitle(event.target.value) }}
-          onKeyDown={event => {
-            if (event.key === 'Escape') {
+      <tr className="matrix-studio-rename-row" data-editing={work.id}>
+        <td colSpan={2}>
+          <form
+            className="matrix-studio-rename"
+            onSubmit={event => {
               event.preventDefault()
-              controls.onCancelEdit()
-            }
-          }}
-        />
-        <span className="matrix-studio-rename-actions">
-          <button type="submit" className="matrix-studio-primary" data-action="save-title">{t('saveEdit')}</button>
-          <button type="button" data-action="cancel-edit" onClick={controls.onCancelEdit}>{t('cancelEdit')}</button>
-        </span>
-      </form>
+              controls.onSaveTitle()
+            }}
+          >
+            <input
+              aria-label={t('workTitle')}
+              placeholder={t('untitled')}
+              maxLength={WORK_TITLE_MAX}
+              value={controls.draftTitle}
+              autoFocus
+              onChange={event => { controls.onDraftTitle(event.target.value) }}
+              onKeyDown={event => {
+                if (event.key === 'Escape') {
+                  event.preventDefault()
+                  controls.onCancelEdit()
+                }
+              }}
+            />
+            <span className="matrix-studio-rename-actions">
+              <button type="submit" className="matrix-studio-primary" data-action="save-title">{t('saveEdit')}</button>
+              <button type="button" data-action="cancel-edit" onClick={controls.onCancelEdit}>{t('cancelEdit')}</button>
+            </span>
+          </form>
+        </td>
+      </tr>
     )
   }
   return (
-    <div role="listitem" className="matrix-studio-work-row" data-current={selected ? 'true' : 'false'}>
-      <button
-        type="button"
-        className="matrix-studio-work"
-        data-work-id={work.id}
-        data-status={work.status}
-        aria-current={selected ? 'true' : undefined}
-        onClick={onSelect}
-      >
+    <tr className="matrix-studio-work-row" data-current={selected ? 'true' : 'false'}>
+      <td>
         <span className="matrix-studio-work-title">
-          <span className="matrix-studio-dot" aria-hidden="true" />
-          <span>{title}</span>
+          <span className="matrix-studio-dot" aria-hidden="true" data-status={work.status} />
+          <button
+            type="button"
+            className="matrix-studio-work"
+            data-work-id={work.id}
+            data-status={work.status}
+            aria-current={selected ? 'true' : undefined}
+            onClick={onOpen}
+          >
+            {title}
+          </button>
         </span>
-        <small>
-          <span>{t(STATUS_LABEL[work.status])}</span>
-          <span aria-hidden="true">·</span>
-          <span>{t(CHANNEL_LABEL[work.channel])}</span>
-        </small>
-      </button>
-      <WorkActions t={t} work={work} controls={controls} />
-    </div>
+        <WorkActions t={t} work={work} controls={controls} />
+      </td>
+      <td>
+        <span className="matrix-studio-status" data-status={work.status}>{t(STATUS_LABEL[work.status])}</span>
+      </td>
+    </tr>
   )
 }
 
@@ -1178,6 +1537,35 @@ function CreatePage({
           {t(STATUS_LABEL[work.status])}
         </span>
       </div>
+      {editing ? (
+        <form
+          className="matrix-studio-rename"
+          data-editing={work.id}
+          onSubmit={event => {
+            event.preventDefault()
+            controls.onSaveTitle()
+          }}
+        >
+          <input
+            aria-label={t('workTitle')}
+            placeholder={t('untitled')}
+            maxLength={WORK_TITLE_MAX}
+            value={controls.draftTitle}
+            autoFocus
+            onChange={event => { controls.onDraftTitle(event.target.value) }}
+            onKeyDown={event => {
+              if (event.key === 'Escape') {
+                event.preventDefault()
+                controls.onCancelEdit()
+              }
+            }}
+          />
+          <span className="matrix-studio-rename-actions">
+            <button type="submit" className="matrix-studio-primary" data-action="save-title">{t('saveEdit')}</button>
+            <button type="button" data-action="cancel-edit" onClick={controls.onCancelEdit}>{t('cancelEdit')}</button>
+          </span>
+        </form>
+      ) : null}
       <CreationCanvas
         t={t}
         work={work}

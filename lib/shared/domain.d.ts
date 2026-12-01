@@ -12,7 +12,7 @@ export interface Domain {
 }
 /**
  * Commerce and office still carry the station names registered with the shell.
- * Closed domains do not show those names, and none of them can create a work.
+ * The catalog shows those names as level 2. None of these domains can create a work.
  */
 export declare const domains: readonly Domain[];
 export declare function domainById(id: DomainId): Domain;
