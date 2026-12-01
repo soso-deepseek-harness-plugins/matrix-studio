@@ -5,7 +5,7 @@
 import { mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import type { ChannelId } from '../shared/domain.js'
-import { channelCreatable } from '../shared/domain.js'
+import { channelCreatable } from '../modules/index.js'
 import { findSecret, SecretFieldError } from '../shared/secret.js'
 import { acceptPatch, type AcceptOutcome } from '../shared/patch.js'
 import {

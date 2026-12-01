@@ -1,4 +1,4 @@
-import type { WxCredentials } from '../channels/wx/credentials.js';
+import type { WxCredentials } from '../modules/media/channels/wx/credentials.js';
 /** Owner read and write. Group and others get nothing. */
 export declare const SECRET_FILE_MODE = 384;
 export interface SecretStoreRequirement {

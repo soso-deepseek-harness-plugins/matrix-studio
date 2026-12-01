@@ -1,8 +1,8 @@
 /** Profile-backed official-account directory used by the WeChat adapter. */
-import { cacheFrom } from '../channels/wx/board.js'
-import { credentialsFromInput } from '../channels/wx/credentials.js'
-import type { WxAccountDirectory, WxAccountView } from '../channels/wx/adapter.js'
-import { mergeDraftSettings } from '../channels/wx/settings.js'
+import { cacheFrom } from '../modules/media/channels/wx/board.js'
+import { credentialsFromInput } from '../modules/media/channels/wx/credentials.js'
+import type { WxAccountDirectory, WxAccountView } from '../modules/media/channels/wx/adapter.js'
+import { mergeDraftSettings } from '../modules/media/channels/wx/settings.js'
 import { readBoardCache, writeBoardCache } from './wx-files.js'
 import {
   accountSettings,

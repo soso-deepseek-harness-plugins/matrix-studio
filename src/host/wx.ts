@@ -1,6 +1,6 @@
 /** Wire the WeChat adapter to this profile's secret file, draft defaults, and work store. */
 
-import { createWxAdapter } from '../channels/wx/adapter.js'
+import { createWxAdapter } from '../modules/media/channels/wx/adapter.js'
 import type { ChannelAdapter } from '../shared/adapter.js'
 import { clearWxMpCredentials, readWxMpCredentials, writeWxMpCredentials } from './secrets.js'
 import { listWorks, readWork, saveWork, type WorkStore } from './store.js'

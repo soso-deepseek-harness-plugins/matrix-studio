@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { channelCreatable, domainById, domains } from '../src/shared/domain.ts'
-import { en, zh } from '../src/client/locales.ts'
+import { channelCreatable, domainById, domains } from '../src/modules/index.ts'
+import { en, zh } from '../src/shell/locales.ts'
 
 describe('domain registry', () => {
   it('enables media and keeps commerce, office, and stocks closed', () => {

@@ -4,7 +4,7 @@
  */
 import { chmod, mkdir, readFile, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
-import { settingsFromFile, type WxDraftSettings } from '../channels/wx/settings.js'
+import { settingsFromFile, type WxDraftSettings } from '../modules/media/channels/wx/settings.js'
 import { boardCacheFile, wxSettingsFile } from './profile.js'
 
 const FILE_MODE = 0o600

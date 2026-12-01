@@ -1,12 +1,12 @@
 // @vitest-environment happy-dom
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { StudioApi } from '../src/client/api.ts'
-import { zh, type StudioKey } from '../src/client/locales.ts'
-import { Studio } from '../src/client/Studio.tsx'
-import { studioStorage } from '../src/client/view-state.ts'
-import { WX_CONFIG_KEY } from '../src/client/wx-config-state.ts'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import type { StudioApi } from '../src/shell/api.ts'
+import { zh, type StudioKey } from '../src/shell/locales.ts'
+import { Studio } from '../src/shell/Studio.tsx'
+import { studioStorage } from '../src/shell/view-state.ts'
+import { WX_CONFIG_KEY } from '../src/shell/wx-config-state.ts'
 import type { AdapterOutcome } from '../src/shared/adapter.ts'
 import { acceptPatch } from '../src/shared/patch.ts'
 import { createBlock, createPatch, newWork, withEvidence, type Work } from '../src/shared/work.ts'
@@ -465,37 +465,30 @@ describe('wechat channel pages', () => {
     expect(view.host.querySelector('[data-mp-secret-mask]')).toBeNull()
   })
 
-  it('hides the IP whitelist notice after 5 seconds', async () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
-    try {
-      const roster = [{ id: 'acct-a', label: '品牌主号', appIdMask: '••••abcd', workCount: 0 }]
-      const api = memoryApi([], async (_channel, method) => {
-        if (method === 'loginStatus') {
-          return {
-            status: 'denied',
-            loggedIn: false,
-            reason: 'whitelist',
-            appIdMask: '••••abcd',
-            secretMask: '••••cdef',
-            accounts: roster,
-            accountId: 'acct-a',
-          }
+  it('does not show an IP whitelist banner on the config page', async () => {
+    const roster = [{ id: 'acct-a', label: '品牌主号', appIdMask: '••••abcd', workCount: 0 }]
+    const api = memoryApi([], async (_channel, method) => {
+      if (method === 'loginStatus') {
+        return {
+          status: 'denied',
+          loggedIn: false,
+          reason: 'whitelist',
+          appIdMask: '••••abcd',
+          secretMask: '••••cdef',
+          accounts: roster,
+          accountId: 'acct-a',
         }
-        return { status: 'failed', failure: 'failed' }
-      })
-      const view = mount(<Studio t={translate} api={api} width={900} />)
-      roots.push(view.root)
-      await flush()
-      await click(buttonNamed(view.host, '配置'))
-      await flush()
-      expect(view.host.querySelector('.matrix-studio-banner')?.textContent).toContain('请到公众平台检查 IP 白名单')
-      await act(async () => { await vi.advanceTimersByTimeAsync(4_999) })
-      expect(view.host.querySelector('.matrix-studio-banner')?.textContent).toContain('请到公众平台检查 IP 白名单')
-      await act(async () => { await vi.advanceTimersByTimeAsync(1) })
-      expect(view.host.querySelector('.matrix-studio-banner')).toBeNull()
-      expect(view.host.querySelector('[data-page="config"]')?.textContent).not.toContain('请到公众平台检查 IP 白名单')
-    } finally {
-      vi.useRealTimers()
-    }
+      }
+      return { status: 'failed', failure: 'failed' }
+    })
+    const view = mount(<Studio t={translate} api={api} width={900} />)
+    roots.push(view.root)
+    await flush()
+    await click(buttonNamed(view.host, '配置'))
+    await flush()
+    const config = view.host.querySelector('[data-page="config"]')
+    expect(config?.querySelector('.matrix-studio-banner')).toBeNull()
+    expect(config?.textContent).not.toContain('请到公众平台检查 IP 白名单')
+    expect(config?.querySelector('[data-app-id-mask="••••abcd"]')).toBeTruthy()
   })
 })

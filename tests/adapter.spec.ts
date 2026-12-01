@@ -1,8 +1,8 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { xhsAdapter } from '../src/channels/xhs/adapter.ts'
-import { wxAdapter } from '../src/channels/wx/adapter.ts'
+import { xhsAdapter } from '../src/modules/media/channels/xhs/adapter.ts'
+import { wxAdapter } from '../src/modules/media/channels/wx/adapter.ts'
 import { dispatchAdapter } from '../src/host/adapters.ts'
 import type { AdapterMethod } from '../src/shared/adapter.ts'
 
@@ -31,12 +31,12 @@ describe('channel adapters', () => {
     expect(await xhsAdapter.installStatus()).toMatchObject({ installed: false, failure: 'not-installed' })
     expect(await dispatchAdapter('wx', 'loginStatus')).toMatchObject({ status: 'unconfigured' })
     expect(await dispatchAdapter('missing', 'search')).toMatchObject({ status: 'unavailable' })
-    for (const file of ['src/channels/wx/adapter.ts', 'src/host/adapters.ts', 'src/channels/xhs/adapter.ts', 'src/channels/xhs/cli.ts']) {
+    for (const file of ['src/modules/media/channels/wx/adapter.ts', 'src/host/adapters.ts', 'src/modules/media/channels/xhs/adapter.ts', 'src/modules/media/channels/xhs/cli.ts']) {
       const source = readFileSync(join(process.cwd(), file), 'utf8')
       expect(source).not.toMatch(/node:(?:http|https|net)/)
       expect(source).not.toContain('fetch(')
     }
-    const wxSource = readFileSync(join(process.cwd(), 'src/channels/wx/adapter.ts'), 'utf8')
+    const wxSource = readFileSync(join(process.cwd(), 'src/modules/media/channels/wx/adapter.ts'), 'utf8')
     expect(wxSource).not.toContain('child_process')
     expect(methods).toContain('search')
   })

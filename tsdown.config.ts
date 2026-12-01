@@ -16,7 +16,7 @@ const manifest = JSON.parse(readFileSync(new URL('./package.json', import.meta.u
 const id = manifest.name
 
 export default defineConfig({
-  entry: { index: 'src/client/index.ts' },
+  entry: { index: 'src/shell/index.ts' },
   outDir: 'lib/client',
   format: 'cjs',
   platform: 'browser',

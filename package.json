@@ -13,7 +13,7 @@
       "default": "./lib/host/index.js"
     },
     "./client": {
-      "types": "./lib/client/index.d.ts",
+      "types": "./lib/shell/index.d.ts",
       "default": "./lib/client/index.js"
     },
     "./cordis.patch.yml": "./cordis.patch.yml",

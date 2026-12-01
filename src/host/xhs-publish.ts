@@ -4,8 +4,8 @@
  */
 
 import type { AdapterOutcome, ChannelAdapter } from '../shared/adapter.js'
-import { xhsAdapter } from '../channels/xhs/adapter.js'
-import { publishFields } from '../channels/xhs/notes.js'
+import { xhsAdapter } from '../modules/media/channels/xhs/adapter.js'
+import { publishFields } from '../modules/media/channels/xhs/notes.js'
 import type { WorkStore } from './store.js'
 import { readWork } from './store.js'
 

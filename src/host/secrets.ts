@@ -4,7 +4,7 @@
  */
 import { chmod, mkdir, readFile, writeFile } from 'node:fs/promises'
 import { dirname, sep } from 'node:path'
-import type { WxCredentials } from '../channels/wx/credentials.js'
+import type { WxCredentials } from '../modules/media/channels/wx/credentials.js'
 import { secretFile, worksDirectory } from './profile.js'
 import { blankAccount, createAccountId, readRoster, writeRoster } from './wx-accounts.js'
 

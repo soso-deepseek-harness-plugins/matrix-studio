@@ -2,10 +2,10 @@ import { mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promise
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { articleFromHtml, evidenceFromArticle, hitsFromHtml } from '../src/channels/wx/articles.ts'
-import { createWxAdapter, type WxVault } from '../src/channels/wx/adapter.ts'
-import type { WxHttp } from '../src/channels/wx/http.ts'
-import { explainWechatError } from '../src/channels/wx/probe.ts'
+import { articleFromHtml, evidenceFromArticle, hitsFromHtml } from '../src/modules/media/channels/wx/articles.ts'
+import { createWxAdapter, type WxVault } from '../src/modules/media/channels/wx/adapter.ts'
+import type { WxHttp } from '../src/modules/media/channels/wx/http.ts'
+import { explainWechatError } from '../src/modules/media/channels/wx/probe.ts'
 import {
   clearWxCredentials,
   clearWxMpCredentials,
@@ -274,7 +274,7 @@ describe('wechat channel', () => {
 
   it('does not call a mass-send or publish API', async () => {
     const files = ['src/host/wx.ts', 'src/host/secrets.ts', 'src/host/remote.ts', 'src/host/adapters.ts']
-    const wxDir = 'src/channels/wx'
+    const wxDir = 'src/modules/media/channels/wx'
     for (const name of await readdir(wxDir)) {
       if (name.endsWith('.ts')) files.push(join(wxDir, name))
     }

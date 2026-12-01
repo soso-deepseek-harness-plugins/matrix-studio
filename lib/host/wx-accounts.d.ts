@@ -1,5 +1,5 @@
-import { type WxDraftSettings } from '../channels/wx/settings.js';
-import type { WxCredentials } from '../channels/wx/credentials.js';
+import { type WxDraftSettings } from '../modules/media/channels/wx/settings.js';
+import type { WxCredentials } from '../modules/media/channels/wx/credentials.js';
 export interface WxAccount {
     id: string;
     label: string;

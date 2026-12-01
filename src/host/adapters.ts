@@ -2,8 +2,8 @@
 
 import type { AdapterMethod, AdapterOutcome, ChannelAdapter } from '../shared/adapter.js'
 import { unavailable } from '../shared/adapter.js'
-import { xhsAdapter } from '../channels/xhs/adapter.js'
-import { wxAdapter } from '../channels/wx/adapter.js'
+import { xhsAdapter } from '../modules/media/channels/xhs/adapter.js'
+import { wxAdapter } from '../modules/media/channels/wx/adapter.js'
 
 const METHODS = new Set<AdapterMethod>([
   'installStatus', 'loginStatus', 'search', 'read', 'deliver', 'install', 'startLogin', 'logout', 'board',

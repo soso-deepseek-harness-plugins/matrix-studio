@@ -2,8 +2,8 @@
  * Turn a single official-account pair into the first roster entry.
  * Running again does not create a second account or move works that already have one.
  */
-import { cacheFrom, type BoardCache } from '../channels/wx/board.js'
-import type { WxCredentials } from '../channels/wx/credentials.js'
+import { cacheFrom, type BoardCache } from '../modules/media/channels/wx/board.js'
+import type { WxCredentials } from '../modules/media/channels/wx/credentials.js'
 import { withAccount, type Work } from '../shared/work.js'
 import { listWorks, saveWork } from './store.js'
 import { readBoardCache, readWxSettings, writeBoardCache } from './wx-files.js'

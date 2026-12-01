@@ -2,8 +2,8 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { createXhsAdapter } from '../src/channels/xhs/adapter.ts'
-import { readQrImage, type XhsCli } from '../src/channels/xhs/cli.ts'
+import { createXhsAdapter } from '../src/modules/media/channels/xhs/adapter.ts'
+import { readQrImage, type XhsCli } from '../src/modules/media/channels/xhs/cli.ts'
 import {
   classifyOutput,
   containsSecretMaterial,
@@ -11,7 +11,7 @@ import {
   extractJson,
   notesFromSearch,
   publishArgs,
-} from '../src/channels/xhs/notes.ts'
+} from '../src/modules/media/channels/xhs/notes.ts'
 import { publishXhs } from '../src/host/xhs-publish.ts'
 import { readWork, saveWork, WorkStore } from '../src/host/store.ts'
 import { createBlock, newWork } from '../src/shared/work.ts'
