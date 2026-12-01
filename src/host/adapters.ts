@@ -6,7 +6,7 @@ import { xhsAdapter } from '../channels/xhs/adapter.js'
 import { wxAdapter } from '../channels/wx/adapter.js'
 
 const METHODS = new Set<AdapterMethod>([
-  'installStatus', 'loginStatus', 'search', 'read', 'deliver', 'install', 'startLogin', 'logout',
+  'installStatus', 'loginStatus', 'search', 'read', 'deliver', 'install', 'startLogin', 'logout', 'board',
 ])
 
 function isMethod(value: string): value is AdapterMethod {
@@ -24,6 +24,7 @@ export function invokeAdapter(adapter: ChannelAdapter, method: string, input = '
     case 'install': return adapter.install()
     case 'startLogin': return adapter.startLogin(input)
     case 'logout': return adapter.logout()
+    case 'board': return adapter.board(input)
   }
 }
 

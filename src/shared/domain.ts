@@ -4,9 +4,15 @@ export type DomainId = 'media' | 'commerce' | 'office' | 'stock'
 
 export type ChannelId = 'xhs' | 'wx'
 
-export type PageId = 'config' | 'discover' | 'create'
+export type PageId = 'config' | 'create' | 'board'
 
-export const PAGES: readonly PageId[] = ['config', 'discover', 'create']
+export const PAGES: readonly PageId[] = ['config', 'create']
+
+/** 公众号 has a data board. Other channels stay on config and create. */
+export function pagesFor(channel: ChannelId): readonly PageId[] {
+  if (channel === 'wx') return ['config', 'create', 'board']
+  return PAGES
+}
 
 export interface Domain {
   id: DomainId

@@ -12,7 +12,7 @@ export type WorkStatus = '创作中' | '待确认' | '已交付' | '待复核'
 export const WORK_STATUSES: readonly WorkStatus[] = ['创作中', '待确认', '已交付', '待复核']
 
 export const XHS_KINDS = ['cover', 'title', 'paragraph', 'tags'] as const
-export const WX_KINDS = ['cover', 'title', 'digest', 'paragraph'] as const
+export const WX_KINDS = ['cover', 'title', 'digest', 'paragraph', 'source'] as const
 
 const ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]{0,80}$/
 

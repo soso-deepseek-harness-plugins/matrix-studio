@@ -23,8 +23,10 @@ export interface CoverUpload {
 export interface WxDraftControls {
     available: boolean;
     notice?: string;
+    /** Channel default, shown as the placeholder when this article has no link of its own. */
+    defaultSourceUrl?: string;
     onOpenConfig: () => void;
-    onWrite: (cover: CoverUpload) => void;
+    onWrite: (cover: CoverUpload, sourceUrl: string) => void;
 }
 export declare function CreationCanvas({ t, work, title, actions, completeTurn, onAccept, publish, wxDraft, }: {
     t: Translate;

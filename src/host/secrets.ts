@@ -44,14 +44,36 @@ export async function ensureSecretStore(profileDir: string): Promise<SecretStore
 export async function readWxCredentials(profileDir: string): Promise<WxCredentials | undefined> {
   const envelope = await readSecretEnvelope(profileDir)
   if (envelope === undefined) return undefined
-  const wx = envelope.wx
-  if (wx === null || typeof wx !== 'object' || Array.isArray(wx)) return undefined
-  const record = wx as { appId?: unknown; appSecret?: unknown }
+  return credentialsFrom(envelope.wx)
+}
+
+function credentialsFrom(value: unknown): WxCredentials | undefined {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return undefined
+  const record = value as { appId?: unknown; appSecret?: unknown }
   if (typeof record.appId !== 'string' || typeof record.appSecret !== 'string') return undefined
   const appId = record.appId.trim()
   const appSecret = record.appSecret.trim()
   if (appId.length === 0 || appSecret.length === 0) return undefined
   return { appId, appSecret }
+}
+
+/** Undefined when the envelope has no mini-program pair. The official-account pair is left untouched. */
+export async function readWxMpCredentials(profileDir: string): Promise<WxCredentials | undefined> {
+  const envelope = await readSecretEnvelope(profileDir)
+  return credentialsFrom(envelope?.wxmp)
+}
+
+/** Merge the mini-program pair. The official-account pair stays in the same file. */
+export async function writeWxMpCredentials(profileDir: string, credentials: WxCredentials): Promise<void> {
+  const requirement = await ensureSecretStore(profileDir)
+  const current = await readSecretEnvelope(profileDir) ?? { version: 1 }
+  const next = {
+    ...current,
+    version: 1,
+    wxmp: { appId: credentials.appId, appSecret: credentials.appSecret },
+  }
+  await writeFile(requirement.path, `${JSON.stringify(next)}\n`, { mode: SECRET_FILE_MODE })
+  await chmod(requirement.path, SECRET_FILE_MODE)
 }
 
 /** Merge the WeChat pair into the existing envelope and tighten the file mode. */

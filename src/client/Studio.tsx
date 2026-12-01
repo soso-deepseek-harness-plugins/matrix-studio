@@ -2,16 +2,15 @@
  * Centre-column shell. It does not read a chat session: the left-sidebar row
  * opens this panel on its own. The catalog on the left is a tree of at most three
  * levels; the workspace on the right shows one page of the selected node.
- * Config and discover are page state, not work state.
+ * Config is page state, not work state.
  */
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
-import type { AdapterFailure, AdapterNote, AdapterOutcome } from '../shared/adapter.js'
-import { evidenceFromArticle } from '../channels/wx/articles.js'
-import { evidenceFromNote, sortByEngagement } from '../channels/xhs/notes.js'
-import { domains, PAGES, type ChannelId, type Domain, type DomainId, type PageId } from '../shared/domain.js'
+import type { AdapterFailure, AdapterOutcome } from '../shared/adapter.js'
+import { domains, pagesFor, type ChannelId, type Domain, type DomainId, type PageId } from '../shared/domain.js'
 import type { AcceptOutcome } from '../shared/patch.js'
-import { createWorkId, WORK_TITLE_MAX, type Evidence, type Patch, type Work, type WorkStatus } from '../shared/work.js'
+import { WORK_TITLE_MAX, type Patch, type Work, type WorkStatus } from '../shared/work.js'
 import type { StudioApi } from './api.js'
+import { BoardPage } from './board.js'
 import { CreationCanvas, type CoverUpload, type PublishControls } from './canvas.js'
 import { Glyph, type GlyphName } from './glyphs.js'
 import { StudioIcon } from './Icon.js'
@@ -35,8 +34,8 @@ const CHANNEL_LABEL: Record<ChannelId, StudioKey> = {
 
 const PAGE_LABEL: Record<PageId, StudioKey> = {
   config: 'pageConfig',
-  discover: 'pageDiscover',
   create: 'pageCreate',
+  board: 'pageBoard',
 }
 
 const DOMAIN_GLYPH: Record<DomainId, GlyphName> = {
@@ -53,8 +52,8 @@ const CHANNEL_GLYPH: Record<ChannelId, GlyphName> = {
 
 const PAGE_GLYPH: Record<PageId, GlyphName> = {
   config: 'config',
-  discover: 'discover',
   create: 'create',
+  board: 'board',
 }
 
 const STATUS_LABEL: Record<WorkStatus, StudioKey> = {
@@ -204,13 +203,6 @@ export function Studio({ t, api, host, width }: StudioProps): ReactNode {
     }
   }
 
-  async function keepEvidence(evidence: Evidence): Promise<void> {
-    if (selected === undefined) return
-    setNotice(undefined)
-    const work = await api.addEvidence(selected.id, evidence)
-    setWorks(current => current.map(item => item.id === work.id ? work : item))
-  }
-
   /** Move to a channel. A work stays selected only when it belongs to that channel. */
   function openChannelOf(next: ChannelId): void {
     const nextDomain = domainOfChannel(next)
@@ -263,10 +255,14 @@ export function Studio({ t, api, host, width }: StudioProps): ReactNode {
     setCanvasOpen(false)
   }
 
-  function openPage(next: PageId): void {
-    if (channel === undefined) return
-    setSpace(current => ({ ...current, page: next }))
-    setLastPage(current => ({ ...current, [channel]: next }))
+  function openPage(nextChannel: ChannelId, next: PageId): void {
+    const nextDomain = domainOfChannel(nextChannel)
+    setSpace(current => ({
+      domain: nextDomain ?? current.domain,
+      channel: nextChannel,
+      page: next,
+    }))
+    setLastPage(current => ({ ...current, [nextChannel]: next }))
     setEditingId(undefined)
     setConfirmId(undefined)
   }
@@ -353,20 +349,6 @@ export function Studio({ t, api, host, width }: StudioProps): ReactNode {
     setWorks(current => current.map(item => item.id === work.id ? work : item))
   }
 
-  function adoptWork(work: Work): void {
-    setWorks(current => [...current.filter(item => item.id !== work.id), work])
-    setSelectedId(work.id)
-    setEditingId(undefined)
-    setConfirmId(undefined)
-    setCanvasOpen(true)
-    const next = work.channel
-    const nextDomain = domainOfChannel(next)
-    setSpace(current => ({ domain: nextDomain ?? current.domain, channel: next, page: 'create' }))
-    setLastPage(current => ({ ...current, [next]: 'create' }))
-    if (nextDomain !== undefined) setOpenDomains(current => withItem(current, nextDomain))
-    setOpenChannels(current => withItem(current, next))
-  }
-
   async function acceptBlock(workId: string, patch: Patch): Promise<AcceptOutcome> {
     const outcome = await api.acceptPatch(workId, patch)
     if (outcome.status === 'accepted') {
@@ -419,7 +401,6 @@ export function Studio({ t, api, host, width }: StudioProps): ReactNode {
           <WorkspaceHeader
             t={t}
             path={path}
-            selected={selected}
             page={page}
             canvas={canvas}
             enabled={activeDomain.enabled && channel !== undefined}
@@ -441,13 +422,11 @@ export function Studio({ t, api, host, width }: StudioProps): ReactNode {
               loading={loading}
               errors={errors}
               notice={notice}
-              onPage={openPage}
+              onPage={next => { if (channel !== undefined) openPage(channel, next) }}
               onOpen={openCanvas}
               onStatus={chooseStatus}
-              onKeep={keepEvidence}
               onAccept={acceptBlock}
               onReplace={replaceWork}
-              onAdopt={adoptWork}
               controls={workControls}
             />
           ) : (
@@ -494,7 +473,7 @@ function Catalog({
   onChannel: (channel: ChannelId) => void
   onToggleChannel: (channel: ChannelId) => void
   onStage: (domain: DomainId, stage: string) => void
-  onPage: (page: PageId) => void
+  onPage: (channel: ChannelId, page: PageId) => void
 }): ReactNode {
   return (
     <nav className="matrix-studio-catalog" aria-label={t('catalog')} data-catalog="tree">
@@ -560,7 +539,7 @@ function Catalog({
                           </div>
                           {channelOpen ? (
                             <ul role="group">
-                              {PAGES.map(next => (
+                              {pagesFor(id).map(next => (
                                 <li key={next} role="treeitem" data-node={next}>
                                   <div className="matrix-studio-row" data-level="3">
                                     <span className="matrix-studio-caret-space" aria-hidden="true" />
@@ -569,8 +548,8 @@ function Catalog({
                                       className="matrix-studio-node matrix-studio-leaf"
                                       data-level="3"
                                       data-page-tab={next}
-                                      aria-current={space.page === next ? 'true' : undefined}
-                                      onClick={() => { onPage(next) }}
+                                      aria-current={space.channel === id && space.page === next ? 'true' : undefined}
+                                      onClick={() => { onPage(id, next) }}
                                     >
                                       <Glyph name={PAGE_GLYPH[next]} />
                                       {t(PAGE_LABEL[next])}
@@ -634,20 +613,16 @@ function Caret({
 }
 
 function WorkspaceHeader({
-  t, path, selected, page, canvas, enabled, onBack, onCreate,
+  t, path, page, canvas, enabled, onBack, onCreate,
 }: {
   t: Translate
   path: string[]
-  selected: Work | undefined
   page: PageId | undefined
   canvas: boolean
   enabled: boolean
   onBack: () => void
   onCreate: () => void
 }): ReactNode {
-  const title = selected === undefined
-    ? t('noSelectionShort')
-    : selected.title.length > 0 ? selected.title : t('untitled')
   return (
     <header className="matrix-studio-head" data-head="workspace">
       {canvas ? (
@@ -663,11 +638,6 @@ function WorkspaceHeader({
           </span>
         ))}
       </p>
-      {page === 'discover' ? (
-        <span className="matrix-studio-current" data-current-work={selected?.id ?? ''}>
-          {t('currentWork')}{title}
-        </span>
-      ) : null}
       {enabled && page === 'create' && !canvas ? (
         <button type="button" className="matrix-studio-primary matrix-studio-head-new" data-action="new-work" onClick={onCreate}>
           <Glyph name="plus" />
@@ -708,16 +678,14 @@ interface EnabledProps {
   onPage: (page: PageId) => void
   onOpen: (id: string) => void
   onStatus: (status: WorkStatus) => void
-  onKeep: (evidence: Evidence) => Promise<void>
   onAccept: (workId: string, patch: Patch) => Promise<AcceptOutcome>
   onReplace: (work: Work) => void
-  onAdopt: (work: Work) => void
   controls: WorkControls
 }
 
 /**
  * The workspace. Creation shows the channel work board until a work is opened,
- * then its canvas. Discover and config use the whole column and show no board.
+ * then its canvas. Config uses the whole column and shows no board.
  */
 function EnabledDomain(props: EnabledProps): ReactNode {
   const { t, channel, page, canvas, selected, loading, errors, notice } = props
@@ -747,11 +715,9 @@ function EnabledDomain(props: EnabledProps): ReactNode {
       page={page}
       selected={selected}
       controls={props.controls}
-      onKeep={props.onKeep}
       onAccept={props.onAccept}
       onPage={props.onPage}
       onReplace={props.onReplace}
-      onAdopt={props.onAdopt}
     />
   )
 }
@@ -835,7 +801,7 @@ function WorkBoard({
 }
 
 function PageBody({
-  t, api, channel, page, selected, controls, onKeep, onAccept, onPage, onReplace, onAdopt,
+  t, api, channel, page, selected, controls, onAccept, onPage, onReplace,
 }: {
   t: Translate
   api: StudioApi
@@ -843,17 +809,15 @@ function PageBody({
   page: PageId
   selected: Work | undefined
   controls: WorkControls
-  onKeep: (evidence: Evidence) => Promise<void>
   onAccept: (workId: string, patch: Patch) => Promise<AcceptOutcome>
   onPage: (page: PageId) => void
   onReplace: (work: Work) => void
-  onAdopt: (work: Work) => void
 }): ReactNode {
   const [account, setAccount] = useState<AdapterOutcome | undefined>(undefined)
   const [publishNotice, setPublishNotice] = useState<string | undefined>(undefined)
   const [publishFailure, setPublishFailure] = useState<AdapterFailure | undefined>(undefined)
   useEffect(() => {
-    if (page === 'config') return undefined
+    if (page !== 'create') return undefined
     let cancel = false
     setAccount(undefined)
     void api.callAdapter(channel, 'loginStatus').then(result => {
@@ -870,19 +834,8 @@ function PageBody({
   if (page === 'config') {
     return <ConfigPage t={t} api={api} channel={channel} onLogin={rememberLogin} />
   }
-  if (page === 'discover') {
-    return (
-      <DiscoverPage
-        t={t}
-        api={api}
-        channel={channel}
-        selected={selected}
-        login={account}
-        onKeep={onKeep}
-        onAdopt={onAdopt}
-        onOpenConfig={() => { onPage('config') }}
-      />
-    )
+  if (page === 'board') {
+    return <BoardPage t={t} api={api} />
   }
   return (
     <CreatePage
@@ -911,10 +864,14 @@ function PageBody({
         setPublishFailure(undefined)
         if (outcome.publish === 'submitted_unconfirmed') setPublishNotice(t('reviewStopped'))
       }}
-      onWriteDraft={async (cover) => {
+      onWriteDraft={async (cover, sourceUrl) => {
         if (selected === undefined || channel !== 'wx') return
         setPublishNotice(undefined)
-        const outcome = await api.callAdapter('wx', 'deliver', JSON.stringify({ workId: selected.id, cover }))
+        const outcome = await api.callAdapter('wx', 'deliver', JSON.stringify({
+          workId: selected.id,
+          cover,
+          ...(sourceUrl.trim().length > 0 ? { contentSourceUrl: sourceUrl.trim() } : {}),
+        }))
         if (outcome.work !== undefined) onReplace(outcome.work)
         if (outcome.work?.status === '已交付') return
         setPublishNotice(probeCopy(t, outcome))
@@ -1221,15 +1178,28 @@ function WxConfigPage({
 }): ReactNode {
   const [appId, setAppId] = useState('')
   const [appSecret, setAppSecret] = useState('')
+  const [author, setAuthor] = useState('')
+  const [sourceUrl, setSourceUrl] = useState('')
+  const [openComment, setOpenComment] = useState(false)
+  const [fansOnly, setFansOnly] = useState(false)
+  const [mpAppId, setMpAppId] = useState('')
+  const [mpAppSecret, setMpAppSecret] = useState('')
   const [saved, setSaved] = useState<AdapterOutcome | undefined>(undefined)
   const [busy, setBusy] = useState(false)
   const onLoginRef = useRef(onLogin)
   onLoginRef.current = onLogin
+  function applySettings(result: AdapterOutcome): void {
+    if (result.draftAuthor !== undefined) setAuthor(result.draftAuthor)
+    if (result.draftSourceUrl !== undefined) setSourceUrl(result.draftSourceUrl)
+    if (result.openComment !== undefined) setOpenComment(result.openComment)
+    if (result.fansOnlyComment !== undefined) setFansOnly(result.fansOnlyComment)
+  }
   useEffect(() => {
     let cancel = false
     void api.callAdapter('wx', 'loginStatus').then(result => {
       if (cancel) return
       setSaved(result)
+      applySettings(result)
       onLoginRef.current(result)
     })
     return () => { cancel = true }
@@ -1237,13 +1207,36 @@ function WxConfigPage({
   async function save(event: FormEvent): Promise<void> {
     event.preventDefault()
     if (busy) return
+    if (sourceUrl.trim().length > 0 && !/^https?:\/\//i.test(sourceUrl.trim())) {
+      setSaved(current => ({ ...(current ?? { status: 'denied' }), status: 'denied', loggedIn: current?.loggedIn, reason: 'source-url' }))
+      return
+    }
     setBusy(true)
     try {
-      const result = await api.callAdapter('wx', 'startLogin', JSON.stringify({ appId, appSecret }))
+      const payload: Record<string, unknown> = {
+        settings: {
+          author,
+          contentSourceUrl: sourceUrl,
+          openComment,
+          fansOnlyComment: openComment && fansOnly,
+        },
+      }
+      if (appId.trim().length > 0 && appSecret.trim().length > 0) {
+        payload.appId = appId.trim()
+        payload.appSecret = appSecret.trim()
+      }
+      if (mpAppId.trim().length > 0 && mpAppSecret.trim().length > 0) {
+        payload.mpAppId = mpAppId.trim()
+        payload.mpAppSecret = mpAppSecret.trim()
+      }
+      const result = await api.callAdapter('wx', 'startLogin', JSON.stringify(payload))
       setSaved(result)
+      applySettings(result)
       onLogin(result)
       setAppId('')
       setAppSecret('')
+      setMpAppId('')
+      setMpAppSecret('')
     } finally {
       setBusy(false)
     }
@@ -1260,10 +1253,46 @@ function WxConfigPage({
           <span>{t('appSecret')}</span>
           <input aria-label={t('appSecret')} type="password" autoComplete="off" value={appSecret} onChange={event => { setAppSecret(event.target.value) }} />
         </label>
+        <fieldset>
+          <legend>{t('draftDefaults')}</legend>
+          <label>
+            <span>{t('authorLabel')}</span>
+            <input aria-label={t('authorLabel')} autoComplete="off" maxLength={16} value={author} onChange={event => { setAuthor(event.target.value) }} />
+          </label>
+          <label>
+            <span>{t('contentSourceUrl')}</span>
+            <input aria-label={t('contentSourceUrl')} autoComplete="off" value={sourceUrl} onChange={event => { setSourceUrl(event.target.value) }} />
+          </label>
+          <label className="matrix-studio-check">
+            <input aria-label={t('openComment')} type="checkbox" checked={openComment} onChange={event => { setOpenComment(event.target.checked) }} />
+            <span>{t('openComment')}</span>
+          </label>
+          <label className="matrix-studio-check">
+            <input aria-label={t('fansOnlyComment')} type="checkbox" checked={openComment && fansOnly} disabled={!openComment} onChange={event => { setFansOnly(event.target.checked) }} />
+            <span>{t('fansOnlyComment')}</span>
+          </label>
+          <p className="matrix-studio-hint">{t('draftStop')}</p>
+        </fieldset>
+        <fieldset>
+          <legend>{t('miniProgram')}</legend>
+          <label>
+            <span>{t('mpAppId')}</span>
+            <input aria-label={t('mpAppId')} autoComplete="off" value={mpAppId} onChange={event => { setMpAppId(event.target.value) }} />
+          </label>
+          <label>
+            <span>{t('mpAppSecret')}</span>
+            <input aria-label={t('mpAppSecret')} type="password" autoComplete="off" value={mpAppSecret} onChange={event => { setMpAppSecret(event.target.value) }} />
+          </label>
+          <p className="matrix-studio-hint">{t('miniHint')}</p>
+        </fieldset>
         <button type="submit" className="matrix-studio-primary" data-action="save-credentials" disabled={busy}>{t('saveCredentials')}</button>
       </form>
       {saved?.appIdMask !== undefined ? <p data-app-id-mask={saved.appIdMask}>{t('appIdMasked', { mask: saved.appIdMask })}</p> : null}
       {saved?.secretMask !== undefined ? <p data-secret-mask={saved.secretMask}>{t('secretMasked', { mask: saved.secretMask })}</p> : null}
+      {saved?.mpAppIdMask !== undefined ? <p data-mp-app-id-mask={saved.mpAppIdMask}>{t('mpAppId')} {saved.mpAppIdMask}</p> : null}
+      {saved?.mpSecretMask !== undefined ? <p data-mp-secret-mask={saved.mpSecretMask}>{t('mpAppSecret')} {saved.mpSecretMask}</p> : null}
+      {saved?.mpReason === undefined && saved?.mpSecretMask !== undefined ? <p data-mp-probe="ok">{t('mpSaved')}</p> : null}
+      {saved?.mpReason !== undefined ? <p data-mp-probe={saved.mpReason}>{probeCopy(t, { ...saved, reason: saved.mpReason })}</p> : null}
       {saved !== undefined ? <p data-probe={saved.reason ?? 'unconfigured'}>{probeCopy(t, saved)}</p> : null}
     </section>
   )
@@ -1281,6 +1310,7 @@ function probeCopy(t: Translate, outcome: AdapterOutcome): string {
     case 'pending': return t('deliverNeedsClean')
     case 'empty': return t('draftEmpty')
     case 'unconfigured': return t('probeUnconfigured')
+    case 'source-url': return t('sourceUrlInvalid')
     default: return outcome.status === 'ready' ? t('probeOk') : t('draftFailed')
   }
 }
@@ -1313,162 +1343,6 @@ function StatusCard({
   )
 }
 
-function DiscoverPage({
-  t, api, channel, selected, login, onKeep, onAdopt, onOpenConfig,
-}: {
-  t: Translate
-  api: StudioApi
-  channel: ChannelId
-  selected: Work | undefined
-  login: AdapterOutcome | undefined
-  onKeep: (evidence: Evidence) => Promise<void>
-  onAdopt: (work: Work) => void
-  onOpenConfig: () => void
-}): ReactNode {
-  const [query, setQuery] = useState('')
-  const [result, setResult] = useState<AdapterOutcome | undefined>(undefined)
-  const [pending, setPending] = useState<Evidence | undefined>(undefined)
-  const [notes, setNotes] = useState<AdapterNote[]>([])
-  const [keptId, setKeptId] = useState<string | undefined>(undefined)
-  const [keepNotice, setKeepNotice] = useState<string | undefined>(undefined)
-  const signedOut = channel === 'xhs' && login?.loggedIn === false
-  useEffect(() => {
-    setResult(undefined)
-    setPending(undefined)
-    setNotes([])
-    setKeptId(undefined)
-    setKeepNotice(undefined)
-  }, [channel])
-  async function onSubmit(event: FormEvent): Promise<void> {
-    event.preventDefault()
-    if (signedOut) return
-    setKeptId(undefined)
-    setKeepNotice(undefined)
-    const outcome = await api.callAdapter(channel, 'search', query)
-    setResult(outcome)
-    if (outcome.status === 'unavailable') {
-      setNotes([])
-      const excerpt = query.trim()
-      setPending(excerpt.length === 0 ? undefined : {
-        id: createWorkId(),
-        source: channel,
-        capturedAt: new Date().toISOString(),
-        excerpt,
-      })
-      return
-    }
-    setPending(undefined)
-    setNotes(channel === 'wx' ? (outcome.notes ?? []) : sortByEngagement(outcome.notes ?? []))
-  }
-  async function keep(evidence: Evidence, mark: string): Promise<void> {
-    if (selected === undefined) {
-      setKeepNotice(t('keepNeedsWork'))
-      return
-    }
-    setKeepNotice(undefined)
-    try {
-      await onKeep(evidence)
-      setKeptId(mark)
-    } catch {
-      setKeepNotice(t('keepFailed'))
-    }
-  }
-  async function createFrom(note: AdapterNote): Promise<void> {
-    const work = await api.createWork(channel)
-    const capturedAt = new Date().toISOString()
-    const evidence = channel === 'wx'
-      ? evidenceFromArticle(note, createWorkId(), capturedAt)
-      : evidenceFromNote(note, createWorkId(), capturedAt)
-    const saved = await api.addEvidence(work.id, evidence)
-    onAdopt(saved)
-  }
-  const failure = result?.failure === 'captcha' || result?.failure === 'logged-out' ? result.failure : undefined
-  return (
-    <section className="matrix-studio-page" data-page="discover">
-      <p className="matrix-studio-lead">{channel === 'wx' ? t('discoverLeadWx') : channel === 'xhs' && login?.status !== 'unavailable' && login !== undefined ? t('discoverLeadXhs') : t('discoverLead')}</p>
-      <form className="matrix-studio-search" onSubmit={event => { void onSubmit(event) }}>
-        <Glyph name="search" />
-        <input
-          aria-label={t('searchQuery')}
-          placeholder={t('searchQuery')}
-          value={query}
-          onChange={event => { setQuery(event.target.value) }}
-        />
-        <button type="submit" className="matrix-studio-primary" disabled={signedOut}>{t('search')}</button>
-      </form>
-      {signedOut ? (
-        <div data-search="closed">
-          <Alert>{t('failureLoggedOut')}</Alert>
-          <button type="button" data-action="open-config" onClick={onOpenConfig}>{t('openConfig')}</button>
-        </div>
-      ) : null}
-      {failure !== undefined ? (
-        <div data-search="closed" data-failure={failure}>
-          <Alert>{failure === 'captcha' ? t('failureCaptcha') : t('failureLoggedOut')}</Alert>
-          <button type="button" data-action="open-config" onClick={onOpenConfig}>{t('openConfig')}</button>
-        </div>
-      ) : null}
-      {pending !== undefined ? (
-        <article className="matrix-studio-result" data-search-result={pending.excerpt}>
-          <div className="matrix-studio-result-head">
-            <Glyph name="search" size={14} />
-            <strong>{pending.excerpt}</strong>
-          </div>
-          {result?.status === 'unavailable' ? (
-            <>
-              <p data-adapter="unavailable">{t('unavailable')}</p>
-              <p className="matrix-studio-hint">{t('searchKeptLead')}</p>
-            </>
-          ) : null}
-          {keptId === pending.id ? (
-            <p className="matrix-studio-kept"><Glyph name="check" size={14} />{t('keptEvidence')}</p>
-          ) : (
-            <button type="button" className="matrix-studio-primary" onClick={() => { void keep(pending, pending.id) }}>
-              <Glyph name="pin" size={14} />
-              {t('keepEvidence')}
-            </button>
-          )}
-          {keepNotice !== undefined ? <Alert>{keepNotice}</Alert> : null}
-        </article>
-      ) : null}
-      {notes.length > 0 ? (
-        <div className="matrix-studio-notes">
-          {notes.map(note => (
-            <article key={note.id} className="matrix-studio-note-card" data-note-id={note.id}>
-              <strong>{note.title}</strong>
-              {note.excerpt !== note.title ? <p>{note.excerpt}</p> : null}
-              {note.publishedAt !== undefined ? <p data-published={note.publishedAt}>{note.publishedAt}</p> : null}
-              <p className="matrix-studio-counts">
-                {note.likes !== undefined ? <span>{t('likes')} {note.likes}</span> : null}
-                {note.collects !== undefined ? <span>{t('collects')} {note.collects}</span> : null}
-                {note.comments !== undefined ? <span>{t('comments')} {note.comments}</span> : null}
-              </p>
-              {keptId === note.id ? (
-                <p className="matrix-studio-kept"><Glyph name="check" size={14} />{t('keptEvidence')}</p>
-              ) : (
-                <div className="matrix-studio-actions">
-                  <button type="button" className="matrix-studio-primary" data-action="keep-note" onClick={() => {
-                  const capturedAt = new Date().toISOString()
-                  const evidence = channel === 'wx'
-                    ? evidenceFromArticle(note, createWorkId(), capturedAt)
-                    : evidenceFromNote(note, createWorkId(), capturedAt)
-                  void keep(evidence, note.id)
-                }}>
-                    {t('keepEvidence')}
-                  </button>
-                  <button type="button" data-action="create-note" onClick={() => { void createFrom(note) }}>{t('createFromNote')}</button>
-                </div>
-              )}
-            </article>
-          ))}
-          {keepNotice !== undefined ? <Alert>{keepNotice}</Alert> : null}
-        </div>
-      ) : null}
-      {result?.status === 'ok' && notes.length === 0 ? <p className="matrix-studio-hint">{channel === 'wx' ? t('searchEmptyWx') : t('searchEmpty')}</p> : null}
-    </section>
-  )
-}
-
 function CreatePage({
   t, api, channel, selected, controls, login, publishNotice, publishFailure, onAccept, onOpenConfig, onDeliver, onWriteDraft,
 }: {
@@ -1483,7 +1357,7 @@ function CreatePage({
   onAccept: (workId: string, patch: Patch) => Promise<AcceptOutcome>
   onOpenConfig: () => void
   onDeliver: (phase: 'fill' | 'submit') => Promise<void>
-  onWriteDraft: (cover: CoverUpload) => Promise<void>
+  onWriteDraft: (cover: CoverUpload, sourceUrl: string) => Promise<void>
 }): ReactNode {
   const editing = selected !== undefined && controls.editingId === selected.id
   const draft = controls.draftTitle.trim()
@@ -1508,8 +1382,9 @@ function CreatePage({
     ? {
         available: login.loggedIn === true,
         ...(publishNotice !== undefined ? { notice: publishNotice } : {}),
+        ...(login.draftSourceUrl !== undefined && login.draftSourceUrl.length > 0 ? { defaultSourceUrl: login.draftSourceUrl } : {}),
         onOpenConfig,
-        onWrite: (cover: CoverUpload) => { void onWriteDraft(cover) },
+        onWrite: (cover: CoverUpload, sourceUrl: string) => { void onWriteDraft(cover, sourceUrl) },
       }
     : undefined
   const publish: PublishControls | undefined = work.channel === 'xhs' && login !== undefined && login.status !== 'unavailable'

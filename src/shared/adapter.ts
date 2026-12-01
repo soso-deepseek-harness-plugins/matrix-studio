@@ -1,5 +1,6 @@
 /** Channel capability boundary. Unimplemented methods return a typed unavailable result. */
 
+import type { BoardReport } from './board.js'
 import type { Work } from './work.js'
 
 export type AdapterMethod =
@@ -11,6 +12,7 @@ export type AdapterMethod =
   | 'install'
   | 'startLogin'
   | 'logout'
+  | 'board'
 
 /** CLI failures the pages know how to explain. The raw process text is not one of them. */
 export type AdapterFailure = 'not-installed' | 'logged-out' | 'captcha' | 'failed'
@@ -57,6 +59,20 @@ export interface AdapterOutcome {
   secretMask?: string
   /** Short platform text for an unrecognized error. Secrets are not included. */
   detail?: string
+  /** Channel default written into the draft author field. Not a secret. */
+  draftAuthor?: string
+  /** Channel default for the article source URL. Not a secret. */
+  draftSourceUrl?: string
+  openComment?: boolean
+  fansOnlyComment?: boolean
+  /** Masked mini-program AppID. The raw id is not returned. */
+  mpAppIdMask?: string
+  /** Masked mini-program AppSecret. Only the last four characters are visible. */
+  mpSecretMask?: string
+  /** Mini-program token probe. Official-account status stays on `reason`. */
+  mpReason?: string
+  /** Datacube figures for the board page. Secrets are not included. */
+  board?: BoardReport
 }
 
 export interface ChannelAdapter {
@@ -68,6 +84,7 @@ export interface ChannelAdapter {
   install(): Promise<AdapterOutcome>
   startLogin(action?: string): Promise<AdapterOutcome>
   logout(): Promise<AdapterOutcome>
+  board(input?: string): Promise<AdapterOutcome>
 }
 
 export function unavailable(reason = 'adapter-unavailable'): AdapterOutcome {

@@ -2,7 +2,7 @@
  * Centre-column shell. It does not read a chat session: the left-sidebar row
  * opens this panel on its own. The catalog on the left is a tree of at most three
  * levels; the workspace on the right shows one page of the selected node.
- * Config and discover are page state, not work state.
+ * Config is page state, not work state.
  */
 import { type ReactNode } from 'react';
 import type { StudioApi } from './api.js';

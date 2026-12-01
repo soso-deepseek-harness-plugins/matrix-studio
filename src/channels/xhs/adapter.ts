@@ -3,7 +3,7 @@
  * all go through xiaohongshu-skill. Pages never see the command lines.
  */
 
-import type { AdapterOutcome, ChannelAdapter } from '../../shared/adapter.js'
+import { unavailable, type AdapterOutcome, type ChannelAdapter } from '../../shared/adapter.js'
 import { createProcessCli, type RunningCommand, type XhsCli } from './cli.js'
 import {
   classifyOutput,
@@ -153,6 +153,9 @@ export function createXhsAdapter(cli: XhsCli): ChannelAdapter {
       const { failure } = fromOutput(output)
       if (failure?.failure === 'not-installed') return failureOutcome('not-installed', failure.runtime)
       return { status: 'logged-out', loggedIn: false }
+    },
+    async board() {
+      return unavailable()
     },
   }
 }

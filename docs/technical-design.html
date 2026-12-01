@@ -257,7 +257,6 @@
       <a href="#summary">概要</a>
       <a href="#shell">界面总览</a>
       <a href="#config">配置</a>
-      <a href="#discover">发现</a>
       <a href="#canvas">创作画布</a>
       <a href="#flows">交互</a>
       <a href="#channels">两条流水线</a>
@@ -274,7 +273,7 @@
       <section id="summary">
         <h2>概要</h2>
         <p>工坊占宿主左侧栏的一行，打开后使用中栏。一篇作品比一场对话活得久，所以作品放在工坊自己的库里，对话只是这篇作品绑定的一场宿主会话。</p>
-        <p>多媒体运营里，小红书和公众号各写各的。每个渠道三页：配置管账号，发现管搜索，创作画布把渲染稿和本篇对话并排放。点中稿子里的一块，下一句只改这一块；你接受之后，这一块才更新。</p>
+        <p>多媒体运营里，小红书和公众号各写各的。每个渠道两页：配置管账号，创作画布把渲染稿和本篇对话并排放。点中稿子里的一块，下一句只改这一块；你接受之后，这一块才更新。</p>
         <table>
           <thead><tr><th>定下来的事</th><th>内容</th></tr></thead>
           <tbody>
@@ -283,7 +282,7 @@
             <tr><td>领域</td><td>多媒体运营可用。电商、办公、股票只登记，点开显示稍后开放。</td></tr>
             <tr><td>渠道</td><td>一篇作品只属于一个渠道，按该渠道的版式渲染。</td></tr>
             <tr><td>创作</td><td>渲染稿在左，本篇对话在右。选区变成引用，补丁需接受。</td></tr>
-            <tr><td>小红书</td><td>安装 CLI / skill，扫码登录，搜索，发布前停一次。</td></tr>
+            <tr><td>小红书</td><td>安装 CLI / skill，扫码登录，发布前停一次。</td></tr>
             <tr><td>公众号</td><td>本机保存 AppID 与 AppSecret，探测通过后写入草稿箱。</td></tr>
           </tbody>
         </table>
@@ -291,7 +290,7 @@
 
       <section id="shell">
         <h2>界面总览</h2>
-        <p>中栏分成左右两栏。左栏是目录，最多三层：领域、渠道或站名、三页。四个领域都在第一层，左边缘对齐，缩进只表示层数。右栏是工作区，页头写着当前路径。展开互不影响：同时可以开着几个领域，多媒体运营里也可以同时开着两个渠道的三页。点小三角只展开或收起这一节点，再点一次就收起，工作区不动。点有子节点的领域名同样只展开或收起。点渠道名展开三页并打开它上次的页面，第一次是创作。点第三页只换页。配置和发现不占用作品状态；只有创作页里的一篇稿子才有「创作中、待确认、已交付、待复核」。</p>
+        <p>中栏分成左右两栏。左栏是目录，最多三层：领域、渠道或站名、页面。四个领域都在第一层，左边缘对齐，缩进只表示层数。右栏是工作区，页头写着当前路径。展开互不影响：同时可以开着几个领域，多媒体运营里也可以同时开着两个渠道的页面。点小三角只展开或收起这一节点，再点一次就收起，工作区不动。点有子节点的领域名同样只展开或收起。点渠道名展开配置和创作，并打开它上次的页面，第一次是创作。点页面只换页。配置不占用作品状态；只有创作页里的一篇稿子才有「创作中、待确认、已交付、待复核」。</p>
         <div class="frame" aria-label="工坊中栏示意">
           <div class="app">
             <div class="split">
@@ -305,7 +304,6 @@
                       <li class="node-root">▾ 小红书</li>
                       <li><ul>
                         <li><span class="node-leaf">配置</span></li>
-                        <li><span class="node-leaf">发现</span></li>
                         <li><span class="node-leaf" aria-current="true">● 创作</span></li>
                       </ul></li>
                     </ul></li>
@@ -318,7 +316,7 @@
               <div class="desk" style="padding:0">
                 <div class="desk-head">
                   <strong>多媒体运营 / 小红书 / 创作</strong>
-                  <span class="meta">把一篇稿子从发现走到交付</span>
+                  <span class="meta">把一篇稿子写到交付</span>
                   <button type="button" class="btn primary" style="margin-left:auto">新作品</button>
                 </div>
                 <div class="counts">
@@ -385,7 +383,7 @@
                     <button type="button" class="btn">退出</button>
                   </div>
                 </div>
-                <p class="meta">二维码出现在这张卡片里。验证码或登录失效时，发布和搜索停在这里，不在对话里继续。</p>
+                <p class="meta">二维码出现在这张卡片里。验证码或登录失效时，发布停在这里，不在对话里继续。</p>
               </div>
             </div>
           </div>
@@ -406,28 +404,6 @@
             </div>
           </div>
         </div>
-      </section>
-
-      <section id="discover">
-        <h2>发现</h2>
-        <p>发现页接收一句要求，调用该渠道的搜索，把结果收成证据卡。小红书按点赞、收藏、评论在工坊里排序，这就是「爆款」视图。公众号用公开网页搜索收文章，不调用微信指数。从一张证据卡可以新建作品，卡片的摘录会跟到那篇稿子上。</p>
-        <div class="frame">
-          <div class="app">
-            <div class="app-bar">
-              <span class="brand">多媒体运营 / 小红书 / 发现</span>
-              <span class="meta">当前作品：先量水槽，再谈除菌</span>
-              <span class="meta">要求：给父母挑洗碗机，想看真实差评</span>
-            </div>
-            <div class="desk">
-              <div class="card">
-                <div class="row"><div><strong>安装之前先量宽度</strong><span class="meta">小红书 · 点赞 1.2 万 · 收藏 3400</span></div><button type="button" class="btn">收为证据</button></div>
-                <div class="row"><div><strong>碗洗不净，多半是碗型</strong><span class="meta">小红书 · 点赞 8600</span></div><button type="button" class="btn">收为证据</button></div>
-                <div class="row"><div><strong>评论里反复提到改水路</strong><span class="meta">已留下 · 今天 09:40</span></div><button type="button" class="btn primary">按这篇新建</button></div>
-              </div>
-            </div>
-          </div>
-        </div>
-        <p class="frame-note">发现和配置占用整个右栏，不侧挂作品表。页头写出当前作品标题；没有选中时写「未选择」。搜索框只在发现页。</p>
       </section>
 
       <section id="canvas">
@@ -489,10 +465,9 @@
         <h2>交互</h2>
         <h3>从一句话到一篇稿</h3>
         <ol class="flow">
-          <li>在发现页写下要求。结果按渠道排好，你留下需要的几张证据卡。</li>
-          <li>从一张卡新建作品。作品进入创作页，并绑定一场新的宿主会话。</li>
-          <li>对话可以继续要资料。搜索由渠道适配器执行，结果仍回到证据，不直接改稿。</li>
+          <li>在创作页新建一篇作品。作品绑定一场新的宿主会话。</li>
           <li>稿子以块的形式出现在左边。你点一块，再说明怎么改。</li>
+          <li>对话可以继续改标题、加段或调整结构。结果以补丁回来，不直接覆盖全文。</li>
           <li>满意后进入交付。小红书要再确认一次才提交；公众号写入草稿箱后停住。</li>
         </ol>
         <h3>选中一块</h3>
@@ -512,7 +487,7 @@
           <div class="node">
             <strong>小红书</strong>
             <p>默认适配器是 <a href="https://github.com/DeliciousBuding/xiaohongshu-skill">xiaohongshu-skill</a>。它输出 JSON，发布默认停在已填好的发布页。你确认后才真正提交。结果分成已确认、已提交未确认、失败。未确认的作品进入待复核，不自动重试。</p>
-            <p class="meta">适配器只暴露安装、登录态、搜索、读取、发布。以后更换 CLI，配置页和画布保持不动。只读的 headless 包不作为默认，因为它不把发布当作稳定能力。</p>
+            <p class="meta">适配器暴露安装、登录态、搜索、读取、发布。界面先不提供发现页。以后更换 CLI，配置页和画布保持不动。只读的 headless 包不作为默认，因为它不把发布当作稳定能力。</p>
           </div>
           <div class="node">
             <strong>公众号</strong>
@@ -521,10 +496,10 @@
           </div>
         </div>
         <table>
-          <thead><tr><th></th><th>发现</th><th>稿子的块</th><th>交付</th></tr></thead>
+          <thead><tr><th></th><th>稿子的块</th><th>交付</th></tr></thead>
           <tbody>
-            <tr><td>小红书</td><td>搜索笔记，按互动数排序</td><td>封面、标题、正文段、标签</td><td>先预览，再提交发布</td></tr>
-            <tr><td>公众号</td><td>公开网页搜索文章</td><td>封面、标题、摘要、正文段</td><td>写入后台草稿箱</td></tr>
+            <tr><td>小红书</td><td>封面、标题、正文段、标签</td><td>先预览，再提交发布</td></tr>
+            <tr><td>公众号</td><td>封面、标题、摘要、正文段</td><td>写入后台草稿箱</td></tr>
           </tbody>
         </table>
       </section>
@@ -543,13 +518,13 @@
             <div class="node"><strong>小红书适配器</strong>调用 CLI。二维码回到配置页</div>
             <div class="node"><strong>公众号适配器</strong>取 token，上传封面，写草稿</div>
           </div>
-          <div class="node wide"><strong>一篇作品一场宿主会话</strong>搜索和发布走适配器。改块走补丁。会话日志仍由宿主持有，工坊不复制一份聊天正文进作品库。</div>
+          <div class="node wide"><strong>一篇作品一场宿主会话</strong>发布走适配器。改块走补丁。会话日志仍由宿主持有，工坊不复制一份聊天正文进作品库。</div>
         </div>
         <h3>目录</h3>
         <p class="mono">src/shared &nbsp; 领域、作品、块、补丁的类型<br>
         src/host &nbsp; 登记、作品库、密钥库、适配器、远程方法<br>
         src/channels/xhs 与 src/channels/wx &nbsp; 各自的适配器<br>
-        src/client &nbsp; 壳、配置、发现、画布</p>
+        src/client &nbsp; 壳、配置、画布</p>
         <h3>作品上的状态</h3>
         <p>创作中 → 待你确认交付 → 已发布或已写入草稿 → 待复核。待复核只用于小红书「已提交但没有成功信号」。从创作中退回修改，不另开一篇。</p>
       </section>
@@ -558,16 +533,16 @@
         <h2>实现优先级</h2>
         <p>四份 OpenSpec 变更按这个顺序做。第一份只定框架和架构，不接真实的小红书或公众号。</p>
         <div class="node" style="margin-bottom:10px">
-          <div class="prio"><span class="num">1</span><div><strong>01-studio-framework</strong><span class="meta">openspec/changes/01-studio-framework</span><p>中栏座位、领域壳、三页、作品库、块和修订号、密钥边界、适配器接口。电商和办公只登记。</p></div></div>
+          <div class="prio"><span class="num">1</span><div><strong>01-studio-framework</strong><span class="meta">openspec/changes/01-studio-framework</span><p>中栏座位、领域壳、配置和创作、作品库、块和修订号、密钥边界、适配器接口。电商和办公只登记。</p></div></div>
         </div>
         <div class="node" style="margin-bottom:10px">
           <div class="prio"><span class="num">2</span><div><strong>02-creation-canvas</strong><span class="meta">openspec/changes/02-creation-canvas · 依赖 01</span><p>两种渲染、选区引用、补丁的接受与放弃、一篇作品绑定一场会话。</p></div></div>
         </div>
         <div class="node" style="margin-bottom:10px">
-          <div class="prio"><span class="num">3</span><div><strong>03-xhs-channel</strong><span class="meta">openspec/changes/03-xhs-channel · 依赖 01 和 02</span><p>安装与扫码、搜索与证据、发布前的两次确认。</p></div></div>
+          <div class="prio"><span class="num">3</span><div><strong>03-xhs-channel</strong><span class="meta">openspec/changes/03-xhs-channel · 依赖 01 和 02</span><p>安装与扫码、发布前的两次确认。</p></div></div>
         </div>
         <div class="node">
-          <div class="prio"><span class="num">4</span><div><strong>04-wx-channel</strong><span class="meta">openspec/changes/04-wx-channel · 依赖 01 和 02</span><p>密钥与探测、文章搜索、写入草稿箱。和上一份没有硬依赖，排在后面是为了先用一个渠道把适配器跑通。</p></div></div>
+          <div class="prio"><span class="num">4</span><div><strong>04-wx-channel</strong><span class="meta">openspec/changes/04-wx-channel · 依赖 01 和 02</span><p>密钥与探测、写入草稿箱。和上一份没有硬依赖，排在后面是为了先用一个渠道把适配器跑通。</p></div></div>
         </div>
       </section>
     </main>

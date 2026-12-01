@@ -10,6 +10,8 @@ export interface ArrangedBlocks {
   cover: Block | undefined
   title: Block | undefined
   digest: Block | undefined
+  /** Per-article source URL. Absent when the work uses the channel default. */
+  source: Block | undefined
   paragraphs: Block[]
   tags: Block | undefined
 }
@@ -20,6 +22,7 @@ export function arrangeBlocks(channel: ChannelId, blocks: readonly Block[]): Arr
     cover: undefined,
     title: undefined,
     digest: undefined,
+    source: undefined,
     paragraphs: [],
     tags: undefined,
   }
@@ -28,6 +31,7 @@ export function arrangeBlocks(channel: ChannelId, blocks: readonly Block[]): Arr
     else if (block.kind === 'title' && arranged.title === undefined) arranged.title = block
     else if (block.kind === 'paragraph') arranged.paragraphs.push(block)
     else if (channel === 'wx' && block.kind === 'digest' && arranged.digest === undefined) arranged.digest = block
+    else if (channel === 'wx' && block.kind === 'source' && arranged.source === undefined) arranged.source = block
     else if (channel === 'xhs' && block.kind === 'tags' && arranged.tags === undefined) arranged.tags = block
   }
   return arranged

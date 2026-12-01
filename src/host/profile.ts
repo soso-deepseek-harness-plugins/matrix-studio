@@ -25,3 +25,13 @@ export function worksDirectory(profileDir: string): string {
 export function secretFile(profileDir: string): string {
   return join(profileDir, 'matrix-studio', 'secrets.json')
 }
+
+/** Draft defaults. This file holds no AppSecret. */
+export function wxSettingsFile(profileDir: string): string {
+  return join(profileDir, 'matrix-studio', 'wx-settings.json')
+}
+
+/** Yesterday's datacube pull. Opening the board again reads this before the network. */
+export function boardCacheFile(profileDir: string): string {
+  return join(profileDir, 'matrix-studio', 'board-cache.json')
+}

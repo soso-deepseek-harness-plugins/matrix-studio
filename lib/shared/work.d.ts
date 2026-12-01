@@ -7,7 +7,7 @@ export declare const WORK_VERSION = 1;
 export type WorkStatus = '创作中' | '待确认' | '已交付' | '待复核';
 export declare const WORK_STATUSES: readonly WorkStatus[];
 export declare const XHS_KINDS: readonly ["cover", "title", "paragraph", "tags"];
-export declare const WX_KINDS: readonly ["cover", "title", "digest", "paragraph"];
+export declare const WX_KINDS: readonly ["cover", "title", "digest", "paragraph", "source"];
 export declare const WORK_TITLE_MAX = 80;
 export interface Block {
     id: string;

@@ -8,6 +8,8 @@ export interface ArrangedBlocks {
     cover: Block | undefined;
     title: Block | undefined;
     digest: Block | undefined;
+    /** Per-article source URL. Absent when the work uses the channel default. */
+    source: Block | undefined;
     paragraphs: Block[];
     tags: Block | undefined;
 }

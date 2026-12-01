@@ -6,7 +6,8 @@ import { articleFromHtml, evidenceFromArticle, hitsFromHtml } from '../src/chann
 import { createWxAdapter, type WxVault } from '../src/channels/wx/adapter.ts'
 import type { WxHttp } from '../src/channels/wx/http.ts'
 import { explainWechatError } from '../src/channels/wx/probe.ts'
-import { readWxCredentials, writeWxCredentials } from '../src/host/secrets.ts'
+import { readWxCredentials, readWxMpCredentials, writeWxCredentials, writeWxMpCredentials } from '../src/host/secrets.ts'
+import { readWxSettings, writeWxSettings } from '../src/host/wx-files.ts'
 import { secretFile, worksDirectory } from '../src/host/profile.ts'
 import { readWork, saveWork, WorkStore } from '../src/host/store.ts'
 import { createBlock, withEvidence } from '../src/shared/work.ts'
@@ -289,5 +290,93 @@ describe('wechat channel', () => {
     const adapter = createWxAdapter({ http, vault: vaultFor(profile) })
     expect(await adapter.loginStatus()).toMatchObject({ status: 'unconfigured', loggedIn: false, reason: 'unconfigured' })
     expect(http.urls).toEqual([])
+  })
+
+  it('stores draft defaults apart from the secret and sends them with the draft', async () => {
+    const profile = await tempDir()
+    let drafted: { author?: string; content_source_url?: string; need_open_comment?: number; only_fans_can_comment?: number } | undefined
+    const http = scriptedHttp((url, method, body) => {
+      if (url.includes('/cgi-bin/token')) return { access_token: TOKEN, expires_in: 7200 }
+      if (url.includes('/cgi-bin/draft/count')) return { total_count: 1 }
+      if (url.includes('/cgi-bin/material/add_material') && method === 'FORM') return { media_id: 'COVER1' }
+      if (url.includes('/cgi-bin/draft/add') && method === 'POST') {
+        const parsed = JSON.parse(body ?? '{}') as { articles: Array<Record<string, unknown>> }
+        drafted = parsed.articles[0] as typeof drafted
+        return { media_id: 'DRAFT9' }
+      }
+      throw new Error(`unexpected ${method} ${url}`)
+    })
+    const store = new WorkStore(worksDirectory(profile))
+    const created = await store.create('wx')
+    await saveWork(store.worksDir as string, {
+      ...created,
+      title: '给家里挑洗碗机',
+      blocks: [
+        createBlock('title', 'title', '给家里挑洗碗机'),
+        createBlock('digest', 'digest', '先量水槽'),
+        createBlock('p1', 'paragraph', '嵌入宽度不够。'),
+      ],
+    })
+    const adapter = createWxAdapter({
+      http,
+      vault: vaultFor(profile),
+      settings: {
+        read: () => readWxSettings(profile),
+        write: settings => writeWxSettings(profile, settings),
+      },
+      mpVault: {
+        read: () => readWxMpCredentials(profile),
+        write: credentials => writeWxMpCredentials(profile, credentials),
+      },
+      works: {
+        read: id => readWork(store.worksDir as string, id),
+        save: work => saveWork(store.worksDir as string, work),
+      },
+    })
+    const saved = await adapter.startLogin(JSON.stringify({
+      appId: APP_ID,
+      appSecret: APP_SECRET,
+      settings: {
+        author: '水槽',
+        contentSourceUrl: 'https://example.com/source',
+        openComment: true,
+        fansOnlyComment: true,
+      },
+      mpAppId: 'wxmp1234567890ab',
+      mpAppSecret: 'mpsecret0123456789abcdef012345',
+    }))
+    expect(saved).toMatchObject({
+      status: 'ready',
+      draftAuthor: '水槽',
+      draftSourceUrl: 'https://example.com/source',
+      openComment: true,
+      fansOnlyComment: true,
+      mpAppIdMask: '••••90ab',
+      secretMask: '••••cdef',
+    })
+    const settingsText = await readFile(join(profile, 'matrix-studio', 'wx-settings.json'), 'utf8')
+    expect(settingsText).toContain('水槽')
+    expect(settingsText).not.toContain(APP_SECRET)
+    expect(await readWxCredentials(profile)).toEqual({ appId: APP_ID, appSecret: APP_SECRET })
+    expect((await readWxMpCredentials(profile))?.appId).toBe('wxmp1234567890ab')
+    const outcome = await adapter.deliver(JSON.stringify({
+      workId: created.id,
+      cover: { filename: 'cover.jpg', mime: 'image/jpeg', base64: Buffer.from([0xff, 0xd8, 0xff]).toString('base64') },
+      contentSourceUrl: 'https://example.com/this-one',
+    }))
+    expect(drafted).toMatchObject({
+      author: '水槽',
+      content_source_url: 'https://example.com/this-one',
+      need_open_comment: 1,
+      only_fans_can_comment: 1,
+    })
+    expect(outcome.work?.blocks.find(block => block.kind === 'source')?.text).toBe('https://example.com/this-one')
+    expect(http.urls.join('\n')).not.toContain('freepublish')
+    const refused = await adapter.startLogin(JSON.stringify({
+      settings: { author: '水槽', contentSourceUrl: 'notaurl', openComment: false, fansOnlyComment: true },
+    }))
+    expect(refused.reason).toBe('source-url')
+    expect((await readWxSettings(profile)).contentSourceUrl).toBe('https://example.com/source')
+    expect((await readWxSettings(profile)).fansOnlyComment).toBe(true)
   })
 })

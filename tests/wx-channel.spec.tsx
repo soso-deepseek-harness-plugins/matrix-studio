@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import type { StudioApi } from '../src/client/api.ts'
 import { zh, type StudioKey } from '../src/client/locales.ts'
 import { Studio } from '../src/client/Studio.tsx'
-import type { AdapterNote, AdapterOutcome } from '../src/shared/adapter.ts'
+import type { AdapterOutcome } from '../src/shared/adapter.ts'
 import { acceptPatch } from '../src/shared/patch.ts'
 import { createBlock, createPatch, newWork, withEvidence, type Work } from '../src/shared/work.ts'
 
@@ -119,14 +119,6 @@ async function typeInto(input: HTMLInputElement | null, value: string): Promise<
     setter?.call(input, value)
     input.dispatchEvent(new Event('input', { bubbles: true }))
   })
-}
-
-const article: AdapterNote = {
-  id: 'articleSn1',
-  title: '水槽量完再买',
-  source: 'https://mp.weixin.qq.com/s?sn=articleSn1',
-  excerpt: '嵌入宽度不够。',
-  publishedAt: '2023-11-14T22:13:20.000Z',
 }
 
 function readyProbe(): AdapterOutcome {
@@ -255,16 +247,37 @@ describe('wechat channel pages', () => {
     expect(api.works[0].blocks.find(block => block.id === 'p1')?.revision).toBe(1)
   })
 
-  it('lists an opened article, keeps it as evidence, and can start a drafting work from it', async () => {
-    const api = memoryApi([wxWork()], async (_channel, method) => {
-      if (method === 'loginStatus') return readyProbe()
-      if (method === 'search') {
+  it('shows official-account figures and an empty mini program', async () => {
+    const api = memoryApi([], async (_channel, method) => {
+      if (method === 'loginStatus') return { status: 'unconfigured', loggedIn: false, reason: 'unconfigured' }
+      if (method === 'board') {
         return {
           status: 'ok',
-          notes: [
-            article,
-            { ...article, id: 'articleSn2', title: '另一篇', excerpt: '另一段摘录', source: 'https://mp.weixin.qq.com/s?sn=articleSn2' },
-          ],
+          board: {
+            begin: '2026-11-24',
+            end: '2026-11-30',
+            official: {
+              status: 'ok',
+              newUser: 6,
+              cancelUser: 1,
+              cumulateUser: 15,
+              articles: [{ title: '先量水槽', readUser: 10, readCount: 15, oriReadCount: 2, shareCount: 4, favCount: 1 }],
+              draftCount: 1,
+              draftIds: ['DRAFT1'],
+            },
+            mini: {
+              status: 'unconfigured',
+              reason: 'unconfigured',
+              sessionCount: 0,
+              visitPv: 0,
+              visitUv: 0,
+              visitUvNew: 0,
+              stayTimeUv: 0,
+              stayTimeSession: 0,
+              visitDepth: 0,
+              pages: [],
+            },
+          },
         }
       }
       return { status: 'failed', failure: 'failed' }
@@ -273,53 +286,13 @@ describe('wechat channel pages', () => {
     roots.push(view.root)
     await flush()
     await click(buttonNamed(view.host, '公众号'))
-    await click(view.host.querySelector('[data-work-id="wx1"]') as HTMLButtonElement)
-    await click(buttonNamed(view.host, '发现'))
+    await click(buttonNamed(view.host, '数据看板'))
     await flush()
-    expect(view.host.textContent).toContain('只列出能打开的公众号文章')
-    const search = view.host.querySelector('[data-page="discover"] input') as HTMLInputElement
-    await typeInto(search, '水槽')
-    await click(buttonNamed(view.host, '搜索'))
-    await flush()
-    expect(view.host.querySelector('[data-published="2023-11-14T22:13:20.000Z"]')).toBeTruthy()
-    expect(view.host.textContent).toContain('嵌入宽度不够')
-    await click(view.host.querySelector('[data-action="keep-note"]') as HTMLButtonElement)
-    await flush()
-    expect(api.works[0].evidence[0]).toMatchObject({
-      source: article.source,
-      capturedAt: article.publishedAt,
-      excerpt: '嵌入宽度不够。',
-    })
-    expect(api.works[0].blocks[0].revision).toBe(1)
-    expect(api.works[0].status).toBe('创作中')
-    await click(view.host.querySelector('[data-note-id="articleSn2"] [data-action="create-note"]') as HTMLButtonElement)
-    await flush()
-    const created = api.works.find(work => work.id !== 'wx1')
-    expect(created?.channel).toBe('wx')
-    expect(created?.status).toBe('创作中')
-    expect(created?.evidence[0]).toMatchObject({ source: 'https://mp.weixin.qq.com/s?sn=articleSn2', excerpt: '另一段摘录' })
-    expect(created?.blocks).toEqual([])
-    expect(view.host.querySelector('[data-page="create"]')?.textContent).toContain('创作中')
-  })
-
-  it('keeps the search box and an empty list when nothing opens', async () => {
-    const api = memoryApi([], async (_channel, method) => {
-      if (method === 'search') return { status: 'ok', notes: [] }
-      if (method === 'loginStatus') return { status: 'unconfigured', loggedIn: false, reason: 'unconfigured' }
-      return { status: 'failed', failure: 'failed' }
-    })
-    const view = mount(<Studio t={translate} api={api} width={900} />)
-    roots.push(view.root)
-    await flush()
-    await click(buttonNamed(view.host, '公众号'))
-    await click(buttonNamed(view.host, '发现'))
-    await flush()
-    const search = view.host.querySelector('[data-page="discover"] input') as HTMLInputElement
-    await typeInto(search, '没有的文章')
-    await click(buttonNamed(view.host, '搜索'))
-    await flush()
-    expect(view.host.querySelector('[data-page="discover"] input')).toBeTruthy()
-    expect(view.host.textContent).toContain('没有找到能打开的公众号文章')
-    expect(view.host.querySelector('[data-note-id]')).toBeNull()
+    expect(view.host.querySelector('[data-page="board"]')).toBeTruthy()
+    expect(view.host.querySelector('[data-metric="new-user"]')?.textContent).toContain('6')
+    expect(view.host.querySelector('[data-metric="net-user"]')?.textContent).toContain('5')
+    expect(view.host.querySelector('[data-article-title="先量水槽"]')?.textContent).toContain('15')
+    expect(view.host.querySelector('[data-board="mini"]')?.textContent).toContain('还没有保存小程序')
+    expect(view.host.textContent).not.toContain('付费')
   })
 })

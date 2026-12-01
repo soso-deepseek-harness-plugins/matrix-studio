@@ -9,8 +9,8 @@ export type GlyphName =
   | 'xhs'
   | 'wx'
   | 'config'
-  | 'discover'
   | 'create'
+  | 'board'
   | 'plus'
   | 'search'
   | 'pin'
@@ -77,16 +77,18 @@ const PATH: Record<Exclude<GlyphName, 'media' | 'commerce' | 'office' | 'stock'>
       <circle cx="8" cy="17" r="2.15" />
     </>
   ),
-  discover: (
-    <>
-      <circle cx="12" cy="12" r="8.25" />
-      <path d="m14.8 9.2-1.2 4.4-4.4 1.2 1.2-4.4 4.4-1.2z" />
-    </>
-  ),
   create: (
     <>
       <path d="M4 20h4l10.2-10.2a1.8 1.8 0 0 0-2.5-2.6L5.5 17.4 4 20z" />
       <path d="m13.2 6.8 2.6 2.6" />
+    </>
+  ),
+  board: (
+    <>
+      <path d="M4 19.5h16" />
+      <path d="M7 16.5V10" />
+      <path d="M12 16.5V6" />
+      <path d="M17 16.5v-4" />
     </>
   ),
   plus: (

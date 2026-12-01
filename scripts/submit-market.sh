@@ -29,7 +29,7 @@ BRANCH="${BRANCH:-add-${REPO}}"
 WORKDIR="${WORKDIR:-${TMPDIR:-/tmp}/awesome-dsh-plugin-submit}"
 
 EN_DESC="${EN_DESC:-Center-column workbench in the host. Works are stored by domain in the active profile and are not bound to a chat session. Media operations, commerce, and office are registered; only media operations is enabled, with Xiaohongshu and WeChat Official Account channels and Config, Discover, and Create pages.}"
-ZH_DESC="${ZH_DESC:-宿主中栏里的工作台。作品按领域写在当前 profile，不绑定某一场会话。已登记多媒体运营、电商和办公；当前只启用多媒体运营，渠道是小红书和公众号，各有配置、发现、创作三页。}"
+ZH_DESC="${ZH_DESC:-宿主中栏里的工作台。作品按领域写在当前 profile，不绑定某一场会话。已登记多媒体运营、电商和办公；当前只启用多媒体运营，渠道是小红书和公众号，各有配置、创作两页。}"
 
 VALID_CATEGORIES="agi ui usage theme model identity session memory tools wsl browser vision voice docs skill workflow git notify dev security remote market fun"
 

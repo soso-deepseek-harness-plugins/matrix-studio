@@ -3,9 +3,10 @@
  * No cover means no request. The draft id is the only value kept on the work.
  */
 
-import type { Work } from '../../shared/work.js'
+import { createBlock, type Work } from '../../shared/work.js'
 import { parseJson, type WxHttp } from './http.js'
 import { explainWechatError, type ProbeCode } from './probe.js'
+import { normalizeSourceUrl, type WxDraftSettings } from './settings.js'
 
 const ADD_MATERIAL_URL = 'https://api.weixin.qq.com/cgi-bin/material/add_material'
 const ADD_DRAFT_URL = 'https://api.weixin.qq.com/cgi-bin/draft/add'
@@ -22,6 +23,13 @@ export interface DraftFields {
   content: string
 }
 
+export interface DraftOptions {
+  author: string
+  contentSourceUrl: string
+  openComment: boolean
+  fansOnlyComment: boolean
+}
+
 export type DraftFailure = { ok: false; code: ProbeCode | 'cover' | 'empty'; detail?: string }
 
 export function articleFields(work: Work): DraftFields | undefined {
@@ -36,6 +44,34 @@ export function articleFields(work: Work): DraftFields | undefined {
     title,
     digest,
     content: paragraphs.map(paragraph => `<p>${escapeHtml(paragraph)}</p>`).join(''),
+  }
+}
+
+/**
+ * The article override wins, then a source block on the work, then the channel default.
+ * A value that is not an http(s) URL is skipped.
+ */
+export function resolveSourceUrl(work: Work, override: string, settings: WxDraftSettings): string {
+  const fromOverride = normalizeSourceUrl(override)
+  if (fromOverride.length > 0) return fromOverride
+  const fromBlock = normalizeSourceUrl(work.blocks.find(block => block.kind === 'source')?.text ?? '')
+  if (fromBlock.length > 0) return fromBlock
+  return settings.contentSourceUrl
+}
+
+/** Remember the URL typed for this article. An empty URL leaves the blocks alone. */
+export function withSourceUrl(work: Work, url: string): Work {
+  const next = normalizeSourceUrl(url)
+  if (next.length === 0) return work
+  const existing = work.blocks.find(block => block.kind === 'source')
+  if (existing !== undefined && existing.text === next) return work
+  const blocks = existing !== undefined
+    ? work.blocks.map(block => block.id === existing.id ? { ...block, text: next } : { ...block })
+    : [...work.blocks.map(block => ({ ...block })), createBlock('source', 'source', next)]
+  return {
+    ...work,
+    blocks,
+    evidence: work.evidence.map(item => ({ ...item })),
   }
 }
 
@@ -80,17 +116,20 @@ export async function addDraft(
   accessToken: string,
   fields: DraftFields,
   thumbMediaId: string,
+  options: DraftOptions,
 ): Promise<{ ok: true; draftId: string } | DraftFailure> {
+  const openComment = options.openComment
   const payload = {
     articles: [{
       article_type: 'news',
       title: fields.title,
+      ...(options.author.length > 0 ? { author: options.author } : {}),
       digest: fields.digest,
       content: fields.content,
-      content_source_url: '',
+      content_source_url: options.contentSourceUrl,
       thumb_media_id: thumbMediaId,
-      need_open_comment: 0,
-      only_fans_can_comment: 0,
+      need_open_comment: openComment ? 1 : 0,
+      only_fans_can_comment: openComment && options.fansOnlyComment ? 1 : 0,
     }],
   }
   let body: unknown

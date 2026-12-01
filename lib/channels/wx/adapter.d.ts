@@ -7,6 +7,7 @@ import { type Work } from '../../shared/work.js';
 import { type WebHit } from './articles.js';
 import { type WxCredentials } from './credentials.js';
 import { type WxHttp } from './http.js';
+import { type WxDraftSettings } from './settings.js';
 export interface WxVault {
     read(): Promise<WxCredentials | undefined>;
     write(credentials: WxCredentials): Promise<void>;
@@ -14,9 +15,22 @@ export interface WxVault {
 export interface WxWorks {
     read(id: string): Promise<Work>;
     save(work: Work): Promise<Work>;
+    list?(): Promise<Work[]>;
+}
+export interface WxSettingsStore {
+    read(): Promise<WxDraftSettings>;
+    write(settings: WxDraftSettings): Promise<void>;
+}
+export interface WxCache {
+    read(): Promise<unknown>;
+    write(value: unknown): Promise<void>;
 }
 export interface WxDeps {
     vault?: WxVault;
+    /** Mini-program AppID and AppSecret. The board is the only caller. */
+    mpVault?: WxVault;
+    settings?: WxSettingsStore;
+    cache?: WxCache;
     works?: WxWorks;
     http?: WxHttp;
     search?: (query: string) => Promise<WebHit[]>;

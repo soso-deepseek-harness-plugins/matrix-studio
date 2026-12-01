@@ -41,8 +41,10 @@ export interface CoverUpload {
 export interface WxDraftControls {
   available: boolean
   notice?: string
+  /** Channel default, shown as the placeholder when this article has no link of its own. */
+  defaultSourceUrl?: string
   onOpenConfig: () => void
-  onWrite: (cover: CoverUpload) => void
+  onWrite: (cover: CoverUpload, sourceUrl: string) => void
 }
 
 export function CreationCanvas({
@@ -217,6 +219,13 @@ function WxDraftBar({
 }): ReactNode {
   const [cover, setCover] = useState<CoverUpload | undefined>(undefined)
   const [askCover, setAskCover] = useState(false)
+  const blockSource = work.blocks.find(block => block.kind === 'source')?.text ?? ''
+  const [sourceWork, setSourceWork] = useState(work.id)
+  const [sourceUrl, setSourceUrl] = useState(blockSource)
+  if (work.id !== sourceWork) {
+    setSourceWork(work.id)
+    setSourceUrl(work.blocks.find(block => block.kind === 'source')?.text ?? '')
+  }
   if (!draft.available) {
     return (
       <div data-draft="closed">
@@ -249,6 +258,17 @@ function WxDraftBar({
   return (
     <div data-draft="ready">
       <label className="matrix-studio-cover-picker">
+        <span>{t('sourceUrl')}</span>
+        <input
+          aria-label={t('sourceUrl')}
+          data-action="source-url"
+          value={sourceUrl}
+          placeholder={draft.defaultSourceUrl ?? ''}
+          onChange={event => { setSourceUrl(event.target.value) }}
+        />
+      </label>
+      <p className="matrix-studio-hint">{t('sourceUrlHint')}</p>
+      <label className="matrix-studio-cover-picker">
         <span>{t('uploadCover')}</span>
         <input
           type="file"
@@ -270,7 +290,7 @@ function WxDraftBar({
             return
           }
           setAskCover(false)
-          draft.onWrite(cover)
+          draft.onWrite(cover, sourceUrl)
         }}
       >
         {t('writeDraft')}
@@ -368,6 +388,7 @@ function Note({
     arranged.cover,
     arranged.title,
     arranged.digest,
+    arranged.source,
     ...arranged.paragraphs,
     arranged.tags,
   ].filter((block): block is NonNullable<typeof block> => block !== undefined)

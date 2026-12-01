@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { StudioApi } from '../src/client/api.ts'
 import { zh, type StudioKey } from '../src/client/locales.ts'
 import { Studio } from '../src/client/Studio.tsx'
-import type { AdapterNote, AdapterOutcome } from '../src/shared/adapter.ts'
+import type { AdapterOutcome } from '../src/shared/adapter.ts'
 import { acceptPatch } from '../src/shared/patch.ts'
 import { createBlock, createPatch, newWork, withEvidence, type Work } from '../src/shared/work.ts'
 
@@ -107,20 +107,6 @@ async function click(button: HTMLButtonElement | undefined): Promise<void> {
   })
 }
 
-async function typeInto(input: HTMLInputElement | null, value: string): Promise<void> {
-  await act(async () => {
-    if (input === null) return
-    const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')?.set
-    setter?.call(input, value)
-    input.dispatchEvent(new Event('input', { bubbles: true }))
-  })
-}
-
-const notes: AdapterNote[] = [
-  { id: 'low', title: '少', source: 'https://www.xiaohongshu.com/explore/low', excerpt: '少', likes: 1, collects: 1, comments: 1, token: 'TOKLOW' },
-  { id: 'high', title: '多', source: 'https://www.xiaohongshu.com/explore/high', excerpt: '多', likes: 9, collects: 2, comments: 3, token: TOKEN },
-]
-
 function loggedIn(nickname = '阿梨'): AdapterOutcome {
   return { status: 'logged-in', loggedIn: true, nickname }
 }
@@ -184,62 +170,7 @@ describe('xiaohongshu channel pages', () => {
     expect(view.host.textContent).toContain('缺少Python')
   })
 
-  it('sorts notes, keeps one as evidence, and can open a new work from another', async () => {
-    const api = memoryApi([xhsWork()], async (_channel, method) => {
-      if (method === 'loginStatus') return loggedIn()
-      if (method === 'installStatus') return { status: 'installed', installed: true }
-      if (method === 'search') return { status: 'ok', notes: [...notes] }
-      return { status: 'failed', failure: 'failed' }
-    })
-    const view = mount(<Studio t={translate} api={api} width={900} />)
-    roots.push(view.root)
-    await flush()
-    await click(view.host.querySelector('[data-work-id="xhs1"]') as HTMLButtonElement)
-    await click(buttonNamed(view.host, '发现'))
-    await typeInto(view.host.querySelector('input'), '水槽')
-    await click(buttonNamed(view.host, '搜索'))
-    await flush()
-    const cards = [...view.host.querySelectorAll('[data-note-id]')].map(card => card.getAttribute('data-note-id'))
-    expect(cards).toEqual(['high', 'low'])
-    expect(view.host.textContent).not.toContain(TOKEN)
-    await click(view.host.querySelector('[data-note-id="high"] [data-action="keep-note"]') as HTMLButtonElement)
-    await flush()
-    expect(api.works[0].evidence[0]).toMatchObject({
-      source: 'https://www.xiaohongshu.com/explore/high',
-      excerpt: '多',
-    })
-    expect(api.works[0].blocks[0].revision).toBe(1)
-    expect(JSON.stringify(api.works[0])).not.toContain(TOKEN)
-    await click(view.host.querySelector('[data-note-id="low"] [data-action="create-note"]') as HTMLButtonElement)
-    await flush()
-    const created = api.works.find(work => work.id !== 'xhs1')
-    expect(created?.channel).toBe('xhs')
-    expect(created?.status).toBe('创作中')
-    expect(created?.evidence.map(item => item.excerpt)).toEqual(['少'])
-    expect(created?.blocks).toEqual([])
-    expect(view.host.querySelector('[data-page="create"]')?.textContent).toContain('创作中')
-  })
-
-  it('stops search on captcha and sends the user back to config', async () => {
-    const api = memoryApi([xhsWork()], async (_channel, method) => {
-      if (method === 'loginStatus') return loggedIn()
-      if (method === 'installStatus') return { status: 'installed', installed: true }
-      if (method === 'search') return { status: 'captcha', failure: 'captcha' }
-      return { status: 'failed', failure: 'failed' }
-    })
-    const view = mount(<Studio t={translate} api={api} width={900} />)
-    roots.push(view.root)
-    await flush()
-    await click(buttonNamed(view.host, '发现'))
-    await typeInto(view.host.querySelector('input'), '水槽')
-    await click(buttonNamed(view.host, '搜索'))
-    await flush()
-    expect(view.host.querySelector('[data-failure="captcha"]')?.textContent).toContain('验证码')
-    await click(buttonNamed(view.host, '去配置页'))
-    expect(view.host.querySelector('[data-page="config"]')).toBeTruthy()
-  })
-
-  it('disables search after logout', async () => {
+  it('logs out from config', async () => {
     let signedIn = true
     const api = memoryApi([], async (_channel, method) => {
       if (method === 'installStatus') return { status: 'installed', installed: true }
@@ -261,10 +192,6 @@ describe('xiaohongshu channel pages', () => {
     await click(buttonNamed(view.host, '退出'))
     await flush()
     expect(view.host.querySelector('[data-logged-in="false"]')).toBeTruthy()
-    await click(buttonNamed(view.host, '发现'))
-    const search = buttonNamed(view.host, '搜索')
-    expect(search?.disabled).toBe(true)
-    expect(view.host.querySelector('[data-search="closed"]')).toBeTruthy()
   })
 
   it('requires a second confirmation and does not retry an unconfirmed submit', async () => {

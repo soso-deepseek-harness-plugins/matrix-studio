@@ -1,8 +1,10 @@
 /** Registered domains. Only media can create works. The others stay closed. */
 export type DomainId = 'media' | 'commerce' | 'office' | 'stock';
 export type ChannelId = 'xhs' | 'wx';
-export type PageId = 'config' | 'discover' | 'create';
+export type PageId = 'config' | 'create' | 'board';
 export declare const PAGES: readonly PageId[];
+/** 公众号 has a data board. Other channels stay on config and create. */
+export declare function pagesFor(channel: ChannelId): readonly PageId[];
 export interface Domain {
     id: DomainId;
     enabled: boolean;

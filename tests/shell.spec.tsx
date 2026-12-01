@@ -169,7 +169,6 @@ describe('studio shell', () => {
     expect(shell?.textContent).toContain('矩阵工坊')
     expect(view.host.querySelector('[data-empty="works"]')?.textContent).toBe('还没有作品')
     expect(buttonNamed(view.host, '配置')).toBeTruthy()
-    expect(buttonNamed(view.host, '发现')).toBeTruthy()
     expect(buttonNamed(view.host, '创作')).toBeTruthy()
     const tree = [...view.host.querySelectorAll('.matrix-studio-tree > li')]
     expect(tree.map(node => node.getAttribute('data-node'))).toEqual(['media', 'stock', 'office', 'commerce'])
@@ -192,12 +191,12 @@ describe('studio shell', () => {
     expect(media.getAttribute('aria-expanded')).toBe('true')
     expect(channel.getAttribute('aria-expanded')).toBe('true')
     const leaves = [...view.host.querySelectorAll('[data-page-tab]')]
-    expect(leaves.map(leaf => leaf.getAttribute('data-page-tab'))).toEqual(['config', 'discover', 'create'])
+    expect(leaves.map(leaf => leaf.getAttribute('data-page-tab'))).toEqual(['config', 'create'])
     expect(view.host.querySelector('[data-page-tab="create"]')?.getAttribute('aria-current')).toBe('true')
     expect(view.host.querySelector('[data-page="create"]')).toBeTruthy()
   })
 
-  it('switches the three pages without changing the selected work', async () => {
+  it('switches config and create without changing the selected work', async () => {
     const work = newWork('xhs', 'work1', '先量水槽')
     work.status = '创作中'
     work.blocks = [createBlock('block1', 'title', '先量水槽')]
@@ -208,10 +207,6 @@ describe('studio shell', () => {
     const row = view.host.querySelector('[data-work-id="work1"]') as HTMLButtonElement
     await click(row)
     expect(view.host.querySelector('[data-page="create"] h2')?.textContent).toBe('先量水槽')
-    await click(buttonNamed(view.host, '发现'))
-    expect(view.host.querySelector('[data-page="discover"]')).toBeTruthy()
-    expect(view.host.querySelector('[data-current-work]')?.getAttribute('data-current-work')).toBe('work1')
-    expect(view.host.querySelector('[data-work-id="work1"]')).toBeNull()
     await click(buttonNamed(view.host, '配置'))
     expect(view.host.querySelector('[data-page="config"]')?.textContent).toContain('不会写进作品状态')
     await flush()
@@ -271,7 +266,6 @@ describe('studio shell', () => {
     expect(catalog!.compareDocumentPosition(desk!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(view.host.querySelector('[data-path]')?.getAttribute('data-path')).toBe('多媒体运营 / 小红书 / 创作')
     expect(buttonNamed(view.host, '配置')).toBeTruthy()
-    expect(buttonNamed(view.host, '发现')).toBeTruthy()
     expect(buttonNamed(view.host, '创作')).toBeTruthy()
   })
 
@@ -295,7 +289,6 @@ describe('studio shell', () => {
       // catalog keep their own pages open.
       const desk = view.host.querySelector('.matrix-studio-desk') as HTMLElement
       expect(buttonNamed(desk, '配置')).toBeUndefined()
-      expect(buttonNamed(desk, '发现')).toBeUndefined()
       expect(buttonNamed(desk, '创作')).toBeUndefined()
       expect(buttonNamed(desk, '新作品')).toBeUndefined()
     }
@@ -325,18 +318,22 @@ describe('studio shell', () => {
     await flush()
     await click(buttonNamed(view.host, '公众号'))
     expect(view.host.querySelector('[data-node="wx"]')?.getAttribute('aria-expanded')).toBe('true')
+    const wxPages = [...(view.host.querySelector('[data-node="wx"]')?.querySelectorAll('[data-page-tab]') ?? [])]
+    expect(wxPages.map(leaf => leaf.getAttribute('data-page-tab'))).toEqual(['config', 'create', 'board'])
+    const xhsPages = [...(view.host.querySelector('[data-node="xhs"]')?.querySelectorAll('[data-page-tab]') ?? [])]
+    expect(xhsPages.map(leaf => leaf.getAttribute('data-page-tab'))).toEqual(['config', 'create'])
     // Opening 公众号 leaves 小红书 open: the catalog is not an accordion.
     expect(view.host.querySelector('[data-node="xhs"]')?.getAttribute('aria-expanded')).toBe('true')
     expect(view.host.querySelector('[data-path]')?.getAttribute('data-path')).toBe('多媒体运营 / 公众号 / 创作')
-    await click(channelPage(view.host, 'wx', '发现'))
-    expect(view.host.querySelector('[data-path]')?.getAttribute('data-path')).toBe('多媒体运营 / 公众号 / 发现')
+    await click(channelPage(view.host, 'wx', '配置'))
+    expect(view.host.querySelector('[data-path]')?.getAttribute('data-path')).toBe('多媒体运营 / 公众号 / 配置')
     await click(buttonNamed(view.host, '小红书'))
     expect(view.host.querySelector('[data-path]')?.getAttribute('data-path')).toBe('多媒体运营 / 小红书 / 创作')
     await click(buttonNamed(view.host, '公众号'))
-    expect(view.host.querySelector('[data-path]')?.getAttribute('data-path')).toBe('多媒体运营 / 公众号 / 发现')
+    expect(view.host.querySelector('[data-path]')?.getAttribute('data-path')).toBe('多媒体运营 / 公众号 / 配置')
     await click(toggleNamed(view.host, '多媒体运营'))
     expect(view.host.querySelector('[data-node="media"]')?.getAttribute('aria-expanded')).toBe('false')
-    expect(view.host.querySelector('[data-path]')?.getAttribute('data-path')).toBe('多媒体运营 / 公众号 / 发现')
+    expect(view.host.querySelector('[data-path]')?.getAttribute('data-path')).toBe('多媒体运营 / 公众号 / 配置')
   })
 
   it('keeps every level-1 domain at one indent and toggles each on its own', async () => {
@@ -449,83 +446,19 @@ describe('studio shell', () => {
     expect(api.created).toEqual(['xhs'])
     expect(view.host.textContent).toContain('Drafting')
     expect(view.host.textContent).toContain('Xiaohongshu')
-    await click(buttonNamed(view.host, 'Discover'))
-    await typeInto(view.host.querySelector('input'), '水槽')
-    await click(buttonNamed(view.host, 'Search'))
-    expect(view.host.querySelector('[data-adapter="unavailable"]')?.textContent).toContain('no external request')
-    expect(buttonNamed(view.host, 'Keep as evidence')).toBeTruthy()
     expect(fetchSpy).not.toHaveBeenCalled()
   })
 
-  it('keeps a search on the selected work and leaves block revision unchanged', async () => {
-    const fetchSpy = vi.fn(() => { throw new Error('external request') })
-    vi.stubGlobal('fetch', fetchSpy)
+  it('leaves the work table off the config page', async () => {
     const work = newWork('xhs', 'work1', '先量水槽')
     work.blocks = [createBlock('block1', 'paragraph', '原文')]
     const api = memoryApi([work])
     const view = mount(<Studio t={translate('zh')} api={api} width={900} />)
     roots.push(view.root)
     await flush()
-    await click(buttonNamed(view.host, '发现'))
-    await typeInto(view.host.querySelector('input'), '水槽宽度')
-    await click(buttonNamed(view.host, '搜索'))
-    expect(view.host.querySelector('[data-adapter="unavailable"]')).toBeTruthy()
-    await click(buttonNamed(view.host, '收为证据'))
-    expect(view.host.textContent).toContain('先选择一篇作品')
-    expect(api.works[0].evidence).toEqual([])
-    expect(api.works[0].blocks[0].revision).toBe(1)
-    await click(buttonNamed(view.host, '创作'))
-    await click(view.host.querySelector('[data-work-id="work1"]') as HTMLButtonElement)
-    expect(view.host.querySelector('[data-page="create"] h2')?.textContent).toBe('先量水槽')
-    await click(buttonNamed(view.host, '发现'))
-    await typeInto(view.host.querySelector('input'), '水槽宽度')
-    await click(buttonNamed(view.host, '搜索'))
-    await click(buttonNamed(view.host, '收为证据'))
-    expect(view.host.textContent).toContain('已留下')
-    expect(api.works[0].evidence).toHaveLength(1)
-    expect(api.works[0].evidence[0]).toMatchObject({ source: 'xhs', excerpt: '水槽宽度' })
-    expect(api.works[0].blocks).toEqual([{ id: 'block1', kind: 'paragraph', revision: 1, text: '原文' }])
-    expect(api.works[0].status).toBe('创作中')
-    await click(buttonNamed(view.host, '创作'))
-    expect(view.host.querySelector('[aria-label="证据"]')?.textContent).toContain('水槽宽度')
-    expect(view.host.querySelector('[data-page="create"]')?.textContent).toContain('创作中')
-    expect(fetchSpy).not.toHaveBeenCalled()
-  })
-
-  it('creates from a note in discover, switches to create, and opens the canvas', async () => {
-    const api = memoryApi()
-    api.callAdapter = async () => ({
-      status: 'ok',
-      notes: [{ id: 'note1', title: '水槽量完再买', source: 'https://example.test/n1', excerpt: '嵌入宽度不够。' }],
-    })
-    const view = mount(<Studio t={translate('zh')} api={api} width={900} />)
-    roots.push(view.root)
-    await flush()
-    await click(buttonNamed(view.host, '发现'))
-    expect(view.host.querySelector('[data-work-id]')).toBeNull()
-    await click(buttonNamed(view.host, '搜索'))
-    await flush()
-    await click(view.host.querySelector('[data-note-id="note1"] [data-action="create-note"]') as HTMLButtonElement)
-    await flush()
-    expect(api.created).toEqual(['xhs'])
-    expect(view.host.querySelector('[data-path]')?.getAttribute('data-path')).toBe('多媒体运营 / 小红书 / 创作')
-    expect(view.host.querySelector('[data-page="create"] h2')?.textContent).toBe('未命名')
-    expect(view.host.querySelector('[data-work-id]')).toBeNull()
-  })
-
-  it('keeps search on discover and leaves the work table off that page', async () => {
-    const work = newWork('xhs', 'work1', '先量水槽')
-    work.blocks = [createBlock('block1', 'paragraph', '原文')]
-    const api = memoryApi([work])
-    const view = mount(<Studio t={translate('zh')} api={api} width={900} />)
-    roots.push(view.root)
-    await flush()
-    await click(buttonNamed(view.host, '发现'))
-    expect(view.host.querySelector('[data-page="discover"] input')).toBeTruthy()
-    expect(view.host.querySelector('[data-page="create"]')).toBeNull()
-    expect(view.host.querySelector('[data-status-card]')).toBeNull()
     await click(buttonNamed(view.host, '配置'))
-    expect(view.host.querySelector('[data-page="config"] input')).toBeNull()
+    expect(view.host.querySelector('[data-page="config"]')).toBeTruthy()
+    expect(view.host.querySelector('[data-page="create"]')).toBeNull()
     expect(view.host.querySelector('[data-status-card]')).toBeNull()
   })
 
