@@ -305,8 +305,15 @@ export function Studio({ t, api, host, width, entries }: StudioProps): ReactNode
     }
   }
 
-  /** Move to a channel. A work stays selected only when it belongs to that channel. */
+  /**
+   * Move to a channel. A work stays selected only when it belongs to that channel.
+   * The channel already on screen collapses instead, and the workspace stays.
+   */
   function openChannelOf(next: ChannelId): void {
+    if (next === channel && openChannels.includes(next)) {
+      setOpenChannels(current => toggled(current, next))
+      return
+    }
     const nextDomain = domainOfChannel(next)
     setSpace(current => ({
       domain: nextDomain ?? current.domain,
@@ -692,7 +699,7 @@ function Catalog({
                     })
                     : item.stages.map(stage => (
                       <li key={stage} role="treeitem" data-node={stage}>
-                        <div className="matrix-studio-row" data-level="2">
+                        <div className="matrix-studio-row" data-level="2" data-kind="stage">
                           <span className="matrix-studio-caret-space" aria-hidden="true" />
                           <button
                             type="button"

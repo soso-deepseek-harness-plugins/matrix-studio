@@ -1296,13 +1296,20 @@ export const studioCss = `
   height: 1.15rem;
   margin-left: 0.1rem;
 }
+/* The disclosure mark sits on the right, so depth is only this padding.
+   Each step is one icon plus the label gap, which puts a child icon under its parent's text. */
 .matrix-studio[data-layout="split"] .matrix-studio-row[data-level="2"] {
-  padding-left: 0.2rem;
+  padding-left: calc(15px + 0.4rem);
+}
+/* A stage has no icon. One more step puts its label under a channel label, not the domain label. */
+.matrix-studio[data-layout="split"] .matrix-studio-row[data-kind="stage"] {
+  padding-left: calc(2 * (15px + 0.4rem));
 }
 .matrix-studio[data-layout="split"] .matrix-studio-row[data-level="3"] {
-  padding-left: 1.65rem;
+  padding-left: calc(2 * (15px + 0.4rem));
 }
-.matrix-studio[data-layout="split"] .matrix-studio-row[data-level="3"] .matrix-studio-caret-space {
+.matrix-studio[data-layout="split"] .matrix-studio-row[data-level="3"] .matrix-studio-caret-space,
+.matrix-studio[data-layout="split"] .matrix-studio-row[data-kind="stage"] .matrix-studio-caret-space {
   display: none;
 }
 .matrix-studio-node {

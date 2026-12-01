@@ -361,6 +361,33 @@ describe('studio shell', () => {
     expect(view.host.querySelector('[data-path]')?.getAttribute('data-path')).toBe('多媒体运营 / 小红书 / 配置')
   })
 
+  it('indents a channel under its domain and a page under that channel', async () => {
+    const api = memoryApi()
+    const view = mount(<Studio t={translate('zh')} api={api} width={900} entries={allEntries} />)
+    roots.push(view.root)
+    await flush()
+    const pad = (selector: string) => {
+      const row = view.host.querySelector(selector) as HTMLElement
+      const value = getComputedStyle(row).paddingLeft
+      const parts = (value.match(/[\d.]+px/g) ?? []).map(part => parseFloat(part))
+      const sum = parts.reduce((total, part) => total + part, 0)
+      return /2\s*\*/.test(value) ? sum * 2 : sum
+    }
+    await click(buttonNamed(view.host, '办公'))
+    await click(buttonNamed(view.host, '电商'))
+    const domain = pad('[data-node="media"] > [data-level="1"]')
+    const channel = pad('[data-node="wx"] > [data-level="2"]')
+    const page = pad('[data-node="wx"] > ul [data-level="3"]')
+    const office = pad('[data-node="office"] > [data-level="1"]')
+    const officeStage = pad('[data-node="stageOfficeInbox"] > [data-level="2"]')
+    const commerceStage = pad('[data-node="stageCommercePool"] > [data-level="2"]')
+    expect(domain).toBe(office)
+    expect(channel).toBeGreaterThan(domain + 12)
+    expect(page).toBeGreaterThan(channel + 12)
+    expect(officeStage).toBeGreaterThan(channel + 12)
+    expect(commerceStage).toBe(officeStage)
+  })
+
   it('keeps every level-1 domain at one indent and toggles each on its own', async () => {
     const api = memoryApi()
     const view = mount(<Studio t={translate('zh')} api={api} width={900} entries={allEntries} />)
@@ -405,6 +432,30 @@ describe('studio shell', () => {
     await click(toggleNamed(view.host, '公众号'))
     expect(view.host.querySelector('[data-node="wx"]')?.getAttribute('aria-expanded')).toBe('true')
     expect(view.host.querySelector('[data-page-tab="create"]')?.getAttribute('aria-current')).toBe('true')
+  })
+
+  it('collapses the current channel when its name is clicked again', async () => {
+    const api = memoryApi()
+    const view = mount(<Studio t={translate('zh')} api={api} width={900} />)
+    roots.push(view.root)
+    await flush()
+    expect(view.host.querySelector('[data-node="wx"]')?.getAttribute('aria-expanded')).toBe('true')
+    await click(buttonNamed(view.host, '公众号'))
+    expect(view.host.querySelector('[data-node="wx"]')?.getAttribute('aria-expanded')).toBe('false')
+    expect(view.host.querySelector('[data-node="wx"] [data-page-tab]')).toBeNull()
+    expect(view.host.querySelector('[data-path]')?.getAttribute('data-path')).toBe('多媒体运营 / 公众号 / 创作')
+    await click(buttonNamed(view.host, '公众号'))
+    expect(view.host.querySelector('[data-node="wx"]')?.getAttribute('aria-expanded')).toBe('true')
+
+    await click(buttonNamed(view.host, '小红书'))
+    expect(view.host.querySelector('[data-node="xhs"]')?.getAttribute('aria-expanded')).toBe('true')
+    expect(view.host.querySelector('[data-path]')?.getAttribute('data-path')).toBe('多媒体运营 / 小红书 / 创作')
+    expect(view.host.querySelector('[data-node="wx"]')?.getAttribute('aria-expanded')).toBe('true')
+    await click(buttonNamed(view.host, '小红书'))
+    expect(view.host.querySelector('[data-node="xhs"]')?.getAttribute('aria-expanded')).toBe('false')
+    expect(view.host.querySelector('[data-node="xhs"] [data-page-tab]')).toBeNull()
+    expect(view.host.querySelector('[data-path]')?.getAttribute('data-path')).toBe('多媒体运营 / 小红书 / 创作')
+    expect(view.host.querySelector('[data-node="wx"]')?.getAttribute('aria-expanded')).toBe('true')
   })
 
   it('opens several domains at once without closing the others', async () => {

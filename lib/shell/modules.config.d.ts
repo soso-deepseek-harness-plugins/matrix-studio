@@ -6,8 +6,8 @@
  */
 export declare const moduleEntries: {
     readonly media: true;
-    readonly stock: false;
-    readonly office: false;
-    readonly commerce: false;
+    readonly stock: true;
+    readonly office: true;
+    readonly commerce: true;
 };
 //# sourceMappingURL=modules.config.d.ts.map

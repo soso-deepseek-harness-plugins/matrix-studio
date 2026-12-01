@@ -164,7 +164,6 @@ describe('wechat channel pages', () => {
     const view = mount(<Studio t={translate} api={api} width={900} />)
     roots.push(view.root)
     await flush()
-    await click(buttonNamed(view.host, '公众号'))
     await click(buttonNamed(view.host, '配置'))
     await flush()
     const config = view.host.querySelector('[data-page="config"]') as HTMLElement
@@ -314,7 +313,6 @@ describe('wechat channel pages', () => {
     const view = mount(<Studio t={translate} api={api} width={900} />)
     roots.push(view.root)
     await flush()
-    await click(buttonNamed(view.host, '公众号'))
     await click(buttonNamed(view.host, '数据看板'))
     await flush()
     expect(view.host.querySelector('[data-page="board"]')).toBeTruthy()
