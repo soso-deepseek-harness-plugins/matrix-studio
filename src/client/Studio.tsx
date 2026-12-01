@@ -623,21 +623,30 @@ function WorkspaceHeader({
   onBack: () => void
   onCreate: () => void
 }): ReactNode {
+  const title = path[path.length - 1] ?? ''
+  const crumbs = path.slice(0, -1)
   return (
     <header className="matrix-studio-head" data-head="workspace">
-      {canvas ? (
-        <button type="button" className="matrix-studio-back" data-action="back-to-works" onClick={onBack}>
-          ← {t('backToWorks')}
-        </button>
-      ) : null}
-      <p className="matrix-studio-path" data-path={path.join(' / ')}>
-        {path.map((part, index) => (
-          <span key={`${part}-${index}`}>
-            {index > 0 ? <span className="matrix-studio-slash" aria-hidden="true"> / </span> : null}
-            {part}
-          </span>
-        ))}
-      </p>
+      <div className="matrix-studio-heading">
+        {canvas ? (
+          <button type="button" className="matrix-studio-back" data-action="back-to-works" onClick={onBack}>
+            ← {t('backToWorks')}
+          </button>
+        ) : null}
+        <p className="matrix-studio-path" data-path={path.join(' / ')}>
+          {crumbs.length > 0 ? (
+            <span className="matrix-studio-crumb">
+              {crumbs.map((part, index) => (
+                <span key={`${part}-${index}`}>
+                  {index > 0 ? <span className="matrix-studio-slash" aria-hidden="true"> / </span> : null}
+                  {part}
+                </span>
+              ))}
+            </span>
+          ) : null}
+          <span className="matrix-studio-title">{title}</span>
+        </p>
+      </div>
       {enabled && page === 'create' && !canvas ? (
         <button type="button" className="matrix-studio-primary matrix-studio-head-new" data-action="new-work" onClick={onCreate}>
           <Glyph name="plus" />
@@ -1026,7 +1035,7 @@ function ConfigPage({
     && install.status !== 'unavailable' && login.status !== 'unavailable'
   if (!connected) {
     return (
-      <section className="matrix-studio-page" data-page="config">
+      <section className="matrix-studio-page matrix-studio-config" data-page="config">
         <p className="matrix-studio-lead">{t('configLead')}</p>
         <div className="matrix-studio-stats">
           <StatusCard t={t} glyph="plug" label={t('install')} outcome={install} />
@@ -1128,7 +1137,7 @@ function ConfigPage({
   }
 
   return (
-    <section className="matrix-studio-page" data-page="config" data-installed={installed ? 'true' : 'false'} data-logged-in={loggedIn ? 'true' : 'false'}>
+    <section className="matrix-studio-page matrix-studio-config" data-page="config" data-installed={installed ? 'true' : 'false'} data-logged-in={loggedIn ? 'true' : 'false'}>
       <p className="matrix-studio-lead">{t('configLead')}</p>
       <div className="matrix-studio-stats">
         <article className="matrix-studio-stat" data-state={installed ? 'installed' : 'missing'}>
@@ -1242,60 +1251,87 @@ function WxConfigPage({
     }
   }
   return (
-    <section className="matrix-studio-page" data-page="config" data-probe={saved?.reason ?? 'pending'} data-logged-in={saved?.loggedIn === true ? 'true' : 'false'}>
+    <section className="matrix-studio-page matrix-studio-config" data-page="config" data-probe={saved?.reason ?? 'pending'} data-logged-in={saved?.loggedIn === true ? 'true' : 'false'}>
       <p className="matrix-studio-lead">{t('configLead')}</p>
+      {saved !== undefined ? (
+        <div className="matrix-studio-banner" data-tone={probeTone(saved)}>
+          <p data-probe={saved.reason ?? 'unconfigured'}>{probeCopy(t, saved)}</p>
+          <div className="matrix-studio-masks">
+            {saved.appIdMask !== undefined ? <p data-app-id-mask={saved.appIdMask}>{t('appIdMasked', { mask: saved.appIdMask })}</p> : null}
+            {saved.secretMask !== undefined ? <p data-secret-mask={saved.secretMask}>{t('secretMasked', { mask: saved.secretMask })}</p> : null}
+            {saved.mpAppIdMask !== undefined ? <p data-mp-app-id-mask={saved.mpAppIdMask}>{t('mpAppId')} {saved.mpAppIdMask}</p> : null}
+            {saved.mpSecretMask !== undefined ? <p data-mp-secret-mask={saved.mpSecretMask}>{t('mpAppSecret')} {saved.mpSecretMask}</p> : null}
+          </div>
+          {saved.mpReason === undefined && saved.mpSecretMask !== undefined ? <p data-mp-probe="ok">{t('mpSaved')}</p> : null}
+          {saved.mpReason !== undefined ? <p data-mp-probe={saved.mpReason}>{probeCopy(t, { ...saved, reason: saved.mpReason })}</p> : null}
+        </div>
+      ) : null}
       <form className="matrix-studio-fields" onSubmit={event => { void save(event) }}>
-        <label>
-          <span>{t('appId')}</span>
-          <input aria-label={t('appId')} autoComplete="off" value={appId} onChange={event => { setAppId(event.target.value) }} />
-        </label>
-        <label>
-          <span>{t('appSecret')}</span>
-          <input aria-label={t('appSecret')} type="password" autoComplete="off" value={appSecret} onChange={event => { setAppSecret(event.target.value) }} />
-        </label>
+        <fieldset>
+          <legend>{t('accountSection')}</legend>
+          <p className="matrix-studio-hint">{t('credentialHint')}</p>
+          <div className="matrix-studio-field-grid">
+            <label>
+              <span>{t('appId')}</span>
+              <input aria-label={t('appId')} autoComplete="off" spellCheck={false} placeholder={saved?.appIdMask ?? ''} value={appId} onChange={event => { setAppId(event.target.value) }} />
+            </label>
+            <label>
+              <span>{t('appSecret')}</span>
+              <input aria-label={t('appSecret')} type="password" autoComplete="off" placeholder={saved?.secretMask ?? ''} value={appSecret} onChange={event => { setAppSecret(event.target.value) }} />
+            </label>
+          </div>
+        </fieldset>
         <fieldset>
           <legend>{t('draftDefaults')}</legend>
+          <p className="matrix-studio-hint">{t('draftStop')}</p>
           <label>
             <span>{t('authorLabel')}</span>
             <input aria-label={t('authorLabel')} autoComplete="off" maxLength={16} value={author} onChange={event => { setAuthor(event.target.value) }} />
           </label>
           <label>
             <span>{t('contentSourceUrl')}</span>
-            <input aria-label={t('contentSourceUrl')} autoComplete="off" value={sourceUrl} onChange={event => { setSourceUrl(event.target.value) }} />
+            <input aria-label={t('contentSourceUrl')} autoComplete="off" inputMode="url" spellCheck={false} placeholder="https://" value={sourceUrl} onChange={event => { setSourceUrl(event.target.value) }} />
           </label>
-          <label className="matrix-studio-check">
-            <input aria-label={t('openComment')} type="checkbox" checked={openComment} onChange={event => { setOpenComment(event.target.checked) }} />
-            <span>{t('openComment')}</span>
-          </label>
-          <label className="matrix-studio-check">
-            <input aria-label={t('fansOnlyComment')} type="checkbox" checked={openComment && fansOnly} disabled={!openComment} onChange={event => { setFansOnly(event.target.checked) }} />
-            <span>{t('fansOnlyComment')}</span>
-          </label>
-          <p className="matrix-studio-hint">{t('draftStop')}</p>
+          <div className="matrix-studio-checks">
+            <label className="matrix-studio-check">
+              <span>{t('openComment')}</span>
+              <input aria-label={t('openComment')} type="checkbox" checked={openComment} onChange={event => { setOpenComment(event.target.checked) }} />
+            </label>
+            <label className="matrix-studio-check" data-locked={openComment ? 'false' : 'true'}>
+              <span className="matrix-studio-check-copy">
+                <span>{t('fansOnlyComment')}</span>
+                {openComment ? null : <span className="matrix-studio-hint">{t('fansOnlyNeedsComment')}</span>}
+              </span>
+              <input aria-label={t('fansOnlyComment')} type="checkbox" checked={openComment && fansOnly} disabled={!openComment} onChange={event => { setFansOnly(event.target.checked) }} />
+            </label>
+          </div>
         </fieldset>
         <fieldset>
           <legend>{t('miniProgram')}</legend>
-          <label>
-            <span>{t('mpAppId')}</span>
-            <input aria-label={t('mpAppId')} autoComplete="off" value={mpAppId} onChange={event => { setMpAppId(event.target.value) }} />
-          </label>
-          <label>
-            <span>{t('mpAppSecret')}</span>
-            <input aria-label={t('mpAppSecret')} type="password" autoComplete="off" value={mpAppSecret} onChange={event => { setMpAppSecret(event.target.value) }} />
-          </label>
           <p className="matrix-studio-hint">{t('miniHint')}</p>
+          <div className="matrix-studio-field-grid">
+            <label>
+              <span>{t('mpAppId')}</span>
+              <input aria-label={t('mpAppId')} autoComplete="off" spellCheck={false} placeholder={saved?.mpAppIdMask ?? ''} value={mpAppId} onChange={event => { setMpAppId(event.target.value) }} />
+            </label>
+            <label>
+              <span>{t('mpAppSecret')}</span>
+              <input aria-label={t('mpAppSecret')} type="password" autoComplete="off" placeholder={saved?.mpSecretMask ?? ''} value={mpAppSecret} onChange={event => { setMpAppSecret(event.target.value) }} />
+            </label>
+          </div>
         </fieldset>
-        <button type="submit" className="matrix-studio-primary" data-action="save-credentials" disabled={busy}>{t('saveCredentials')}</button>
+        <div className="matrix-studio-form-bar">
+          <button type="submit" className="matrix-studio-primary" data-action="save-credentials" disabled={busy}>{t('saveCredentials')}</button>
+        </div>
       </form>
-      {saved?.appIdMask !== undefined ? <p data-app-id-mask={saved.appIdMask}>{t('appIdMasked', { mask: saved.appIdMask })}</p> : null}
-      {saved?.secretMask !== undefined ? <p data-secret-mask={saved.secretMask}>{t('secretMasked', { mask: saved.secretMask })}</p> : null}
-      {saved?.mpAppIdMask !== undefined ? <p data-mp-app-id-mask={saved.mpAppIdMask}>{t('mpAppId')} {saved.mpAppIdMask}</p> : null}
-      {saved?.mpSecretMask !== undefined ? <p data-mp-secret-mask={saved.mpSecretMask}>{t('mpAppSecret')} {saved.mpSecretMask}</p> : null}
-      {saved?.mpReason === undefined && saved?.mpSecretMask !== undefined ? <p data-mp-probe="ok">{t('mpSaved')}</p> : null}
-      {saved?.mpReason !== undefined ? <p data-mp-probe={saved.mpReason}>{probeCopy(t, { ...saved, reason: saved.mpReason })}</p> : null}
-      {saved !== undefined ? <p data-probe={saved.reason ?? 'unconfigured'}>{probeCopy(t, saved)}</p> : null}
     </section>
   )
+}
+
+function probeTone(outcome: AdapterOutcome): 'ok' | 'warn' | 'idle' {
+  if (outcome.reason === 'ok' || (outcome.reason === undefined && outcome.status === 'ready')) return 'ok'
+  if (outcome.reason === 'unconfigured' || outcome.reason === undefined) return 'idle'
+  return 'warn'
 }
 
 function probeCopy(t: Translate, outcome: AdapterOutcome): string {

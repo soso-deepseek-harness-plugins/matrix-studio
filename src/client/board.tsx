@@ -55,9 +55,11 @@ export function BoardPage({ t, api }: { t: Translate; api: StudioApi }): ReactNo
 
   return (
     <section className="matrix-studio-page" data-page="board">
-      <p className="matrix-studio-lead">{t('boardLead')}</p>
-      {report !== undefined ? <p className="matrix-studio-hint" data-board-range="">{t('boardRange', { begin: report.begin, end: report.end })}</p> : null}
-      <div className="matrix-studio-actions">
+      <div className="matrix-studio-page-tools">
+        <div>
+          <p className="matrix-studio-lead">{t('boardLead')}</p>
+          {report !== undefined ? <p className="matrix-studio-hint" data-board-range="">{t('boardRange', { begin: report.begin, end: report.end })}</p> : null}
+        </div>
         <button type="button" data-action="refresh-board" disabled={busy} onClick={() => { void refresh() }}>{t('boardRefresh')}</button>
       </div>
       {busy && report === undefined ? <p className="matrix-studio-hint">{t('boardLoading')}</p> : null}

@@ -93,6 +93,9 @@ export declare const zh: {
     readonly reviewStopped: "已提交但没有成功信号。这篇进入待复核，不会自动重试。";
     readonly appId: "AppID";
     readonly appSecret: "AppSecret";
+    readonly accountSection: "账号";
+    readonly credentialHint: "用于写入草稿箱。两项都留空时，已保存的密钥保持不变。";
+    readonly fansOnlyNeedsComment: "先开启留言";
     readonly saveCredentials: "保存";
     readonly appIdMasked: "AppID · {mask}";
     readonly secretMasked: "AppSecret 只写 · {mask}";
