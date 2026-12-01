@@ -6,7 +6,7 @@
  */
 export const moduleEntries = {
   media: true,
-  stock: false,
-  office: false,
-  commerce: false,
+  stock: true,
+  office: true,
+  commerce: true,
 } as const
