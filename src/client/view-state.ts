@@ -1,11 +1,13 @@
 /**
  * Catalog and workspace the studio last showed.
- * The first visit opens 多媒体运营 / 公众号 / 创作. A later visit, including a
- * refresh, reads this record back. A record that cannot be read falls back to
- * that same first visit.
+ * The first visit opens the first level-1 entry this build still shows.
+ * When that entry is 多媒体运营, the page is 公众号 / 创作. A later visit,
+ * including a refresh, reads this record back. A record that cannot be read,
+ * or one whose domain is hidden in this build, uses that same landing.
  */
 import { domains, pagesFor, type ChannelId, type DomainId, type PageId } from '../shared/domain.js'
 import { WORK_STATUSES, type WorkStatus } from '../shared/work.js'
+import { DOMAIN_ORDER, moduleEntries, visibleDomainIds, type ModuleEntries } from './entries.js'
 
 export const STUDIO_VIEW_KEY = 'matrix-studio:view'
 
@@ -43,13 +45,40 @@ export function defaultStudioView(): StudioView {
   }
 }
 
-export function readStudioView(): StudioView {
+export function readStudioView(entries: ModuleEntries = moduleEntries): StudioView {
   try {
     const text = studioStorage().getItem(STUDIO_VIEW_KEY)
-    if (text === null || text.length === 0) return defaultStudioView()
-    return parseStudioView(JSON.parse(text)) ?? defaultStudioView()
+    if (text === null || text.length === 0) return withVisibleDomain(defaultStudioView(), entries)
+    return withVisibleDomain(parseStudioView(JSON.parse(text)) ?? defaultStudioView(), entries)
   } catch {
-    return defaultStudioView()
+    return withVisibleDomain(defaultStudioView(), entries)
+  }
+}
+
+/**
+ * A hidden domain cannot stay on screen. The workspace moves to the first
+ * entry still shown, in catalog order. When none remain, the record is left
+ * as it is and the shell draws an empty catalog instead of a domain page.
+ */
+function withVisibleDomain(view: StudioView, entries: ModuleEntries): StudioView {
+  const visible = visibleDomainIds(DOMAIN_ORDER, entries)
+  if (visible.includes(view.space.domain)) return view
+  const first = visible[0]
+  if (first === undefined) return view
+  if (first === 'media') return defaultStudioView()
+  return closedLanding(first)
+}
+
+/** Later notice for a domain other than 多媒体运营. A domain with children starts open. */
+function closedLanding(domain: DomainId): StudioView {
+  const registered = domains.find(item => item.id === domain)
+  const hasChildren = registered !== undefined && (registered.channels.length > 0 || registered.stages.length > 0)
+  return {
+    space: { domain },
+    openDomains: hasChildren ? [domain] : [],
+    openChannels: [],
+    lastPage: {},
+    canvasOpen: false,
   }
 }
 

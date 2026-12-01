@@ -17,6 +17,7 @@ import { StudioIcon } from './Icon.js'
 import { layoutForWidth, type StudioLayout } from './layout.js'
 import type { StudioKey } from './locales.js'
 import { ensureStyles } from './styles.js'
+import { DOMAIN_ORDER, moduleEntries, visibleDomainIds, type ModuleEntries } from './entries.js'
 import { readStudioView, writeStudioView, type StudioSpace as Space, type StudioView } from './view-state.js'
 import { readWxConfigView, writeWxConfigView } from './wx-config-state.js'
 
@@ -68,12 +69,6 @@ const STATUS_LABEL: Record<WorkStatus, StudioKey> = {
 /** Counting and filtering order for the work board. */
 const STATUS_ORDER: readonly WorkStatus[] = ['创作中', '待确认', '已交付', '待复核']
 
-/**
- * Catalog display order. The registry keeps its own order; the shell reads
- * `domains` by id so a missing entry simply does not render.
- */
-const DOMAIN_ORDER: readonly DomainId[] = ['media', 'stock', 'office', 'commerce']
-
 function domainInOrder(id: DomainId): Domain | undefined {
   return domains.find(item => item.id === id)
 }
@@ -99,6 +94,8 @@ export interface StudioProps {
   host?: 'main'
   /** Measured width override. Tests pass this so the layout does not wait on the viewport. */
   width?: number
+  /** Level-1 entries to draw. Tests pass another table; the build reads `modules.config`. */
+  entries?: ModuleEntries
 }
 
 type StudioInjected = { t: Translate } & StudioApi
@@ -114,16 +111,19 @@ export function StudioMain({
   return <Studio t={t} api={api} host="main" />
 }
 
-export function Studio({ t, api, host, width }: StudioProps): ReactNode {
+export function Studio({ t, api, host, width, entries }: StudioProps): ReactNode {
   ensureStyles()
+  const shown = entries ?? moduleEntries
   const rootRef = useRef<HTMLDivElement>(null)
   const measured = useWidth(rootRef, width)
   const layout: StudioLayout = layoutForWidth(width ?? measured)
+  const rootClass = host === 'main' ? 'matrix-studio matrix-studio-main' : 'matrix-studio'
   /**
-   * First visit opens 多媒体运营 / 公众号 / 创作, with that branch expanded.
-   * A later visit resumes the catalog, page, filter, and open work.
+   * Opens the first entry this build still shows. For 多媒体运营 that is
+   * 公众号 / 创作, with that branch expanded. A later visit resumes the
+   * catalog, page, filter, and open work when that domain is still shown.
    */
-  const [restored] = useState<StudioView>(() => readStudioView())
+  const [restored] = useState<StudioView>(() => readStudioView(shown))
   const [space, setSpace] = useState<Space>(restored.space)
   /** Expanded nodes. Domains and channels open independently; opening one leaves the others alone. */
   const [openDomains, setOpenDomains] = useState<readonly DomainId[]>(restored.openDomains)
@@ -146,7 +146,10 @@ export function Studio({ t, api, host, width }: StudioProps): ReactNode {
   const [accountMenu, setAccountMenu] = useState(false)
   const [addingAccount, setAddingAccount] = useState(false)
   const busy = useRef(false)
-  const domain = domains.find(item => item.id === space.domain)
+  const domainsInOrder = visibleDomainIds(DOMAIN_ORDER, shown)
+    .map(domainInOrder)
+    .filter((item): item is Domain => item !== undefined)
+  const domain = domainsInOrder.find(item => item.id === space.domain)
   const channel = space.channel
   const page = channel === undefined ? undefined : space.page
   const rosterReady = wxAccounts !== undefined
@@ -230,6 +233,35 @@ export function Studio({ t, api, host, width }: StudioProps): ReactNode {
     setSelectedId(undefined)
     setCanvasOpen(false)
   }, [loading, works, selectedId])
+
+  if (domainsInOrder.length === 0) {
+    return (
+      <div
+        ref={rootRef}
+        className={rootClass}
+        data-studio="shell"
+        data-layout={layout}
+        data-session="none"
+      >
+        <div className="matrix-studio-shell">
+          <Catalog
+            t={t}
+            space={space}
+            openDomains={openDomains}
+            openChannels={openChannels}
+            domainsInOrder={domainsInOrder}
+            onDomain={() => undefined}
+            onToggleDomain={() => undefined}
+            onChannel={() => undefined}
+            onToggleChannel={() => undefined}
+            onStage={() => undefined}
+            onPage={() => undefined}
+          />
+          <div className="matrix-studio-desk" />
+        </div>
+      </div>
+    )
+  }
 
   if (domain === undefined) return null
   const activeDomain = domain
@@ -439,7 +471,6 @@ export function Studio({ t, api, host, width }: StudioProps): ReactNode {
     onCancelDelete: cancelDelete,
   }
 
-  const rootClass = host === 'main' ? 'matrix-studio matrix-studio-main' : 'matrix-studio'
   const path = spacePath(t, space, activeDomain)
   return (
     <div
@@ -458,7 +489,7 @@ export function Studio({ t, api, host, width }: StudioProps): ReactNode {
           space={space}
           openDomains={openDomains}
           openChannels={openChannels}
-          domainsInOrder={DOMAIN_ORDER.map(domainInOrder).filter((item): item is Domain => item !== undefined)}
+          domainsInOrder={domainsInOrder}
           onDomain={chooseDomain}
           onToggleDomain={toggleDomain}
           onChannel={openChannelOf}
@@ -758,15 +789,20 @@ function WorkspaceHeader({
         </p>
       </div>
       {accounts !== undefined && accounts.length > 0 ? (
-        <AccountSwitcher
-          t={t}
-          accounts={accounts}
-          accountId={accountId}
-          open={menuOpen}
-          onToggle={onToggleMenu}
-          onAccount={onAccount}
-          onAdd={onAddAccount}
-        />
+        <div className="matrix-studio-account-bar">
+          <AccountSwitcher
+            t={t}
+            accounts={accounts}
+            accountId={accountId}
+            open={menuOpen}
+            onToggle={onToggleMenu}
+            onAccount={onAccount}
+          />
+          <button type="button" className="matrix-studio-account-add" data-action="add-account" onClick={onAddAccount}>
+            <Glyph name="plus" size={13} />
+            {t('addAccount')}
+          </button>
+        </div>
       ) : null}
       {offerAdd ? (
         <button type="button" className="matrix-studio-primary" data-action="add-account" onClick={onAddAccount}>
@@ -784,7 +820,7 @@ function WorkspaceHeader({
 }
 
 function AccountSwitcher({
-  t, accounts, accountId, open, onToggle, onAccount, onAdd,
+  t, accounts, accountId, open, onToggle, onAccount,
 }: {
   t: Translate
   accounts: readonly WxAccountSummary[]
@@ -792,13 +828,28 @@ function AccountSwitcher({
   open: boolean
   onToggle: () => void
   onAccount: (id: string) => void
-  onAdd: () => void
 }): ReactNode {
   const current = accounts.find(item => item.id === accountId) ?? accounts[0]
+  const currentName = [current?.label, current?.appIdMask].filter(Boolean).join(' ')
   return (
     <div className="matrix-studio-accounts" data-account-switch="">
-      <button type="button" aria-expanded={open} aria-label={t('accountMenu')} data-action="account-menu" onClick={onToggle}>
-        {current?.label} {current?.appIdMask}
+      <button
+        type="button"
+        className="matrix-studio-account-trigger"
+        aria-expanded={open}
+        aria-haspopup="menu"
+        aria-label={currentName.length > 0 ? `${t('switchAccount')}: ${currentName}` : t('switchAccount')}
+        data-action="account-menu"
+        onClick={onToggle}
+      >
+        <span className="matrix-studio-account-current">
+          <span className="matrix-studio-account-label">{current?.label}</span>
+          <span className="matrix-studio-account-mask">{current?.appIdMask}</span>
+        </span>
+        <span className="matrix-studio-account-cue">
+          {t('switchAccount')}
+          <Glyph name="chevron" size={12} />
+        </span>
       </button>
       {open ? (
         <div className="matrix-studio-account-menu" role="menu">
@@ -814,7 +865,6 @@ function AccountSwitcher({
               {item.label} {item.appIdMask}
             </button>
           ))}
-          <button type="button" data-action="add-account" onClick={onAdd}>{t('addAccount')}</button>
         </div>
       ) : null}
     </div>
@@ -1492,6 +1542,8 @@ function WxConfigPage({
   const [replacingSecret, setReplacingSecret] = useState(false)
   const [clearMini, setClearMini] = useState(false)
   const [saved, setSaved] = useState<AdapterOutcome | undefined>(() => readWxConfigView())
+  /** The whitelist outcome whose banner has already been up for 5 seconds. */
+  const [whitelistDismissed, setWhitelistDismissed] = useState<AdapterOutcome | undefined>(undefined)
   const [busy, setBusy] = useState(false)
   const onLoginRef = useRef(onLogin)
   const loadTicket = useRef(0)
@@ -1530,6 +1582,16 @@ function WxConfigPage({
     setConfirmRemove(false)
     setSaved(current => current?.reason === undefined ? current : { ...current, reason: undefined })
   }, [activeAccountId])
+  /**
+   * The IP whitelist line is a reminder, not a form error. It stays for 5
+   * seconds, then leaves the form clear. A later probe shows it again.
+   */
+  useEffect(() => {
+    if (saved?.reason !== 'whitelist') return
+    const shown = saved
+    const timer = window.setTimeout(() => { setWhitelistDismissed(shown) }, 5_000)
+    return () => { window.clearTimeout(timer) }
+  }, [saved])
   function reject(reason: string): void {
     setSaved(current => ({ ...(current ?? { status: 'denied' }), status: 'denied', loggedIn: current?.loggedIn, reason }))
   }
@@ -1629,7 +1691,7 @@ function WxConfigPage({
   const rosterEmpty = rosterReady && !hasAccount
   const showMini = hasAccount || rosterEmpty
   const bannerReason = saved?.reason
-  const showBanner = bannerReason !== undefined && bannerReason !== 'unconfigured' && (hasAccount || bannerReason === 'pair')
+  const showBanner = bannerReason !== undefined && bannerReason !== 'unconfigured' && (hasAccount || bannerReason === 'pair') && saved !== whitelistDismissed
   return (
     <section
       className="matrix-studio-page matrix-studio-config"

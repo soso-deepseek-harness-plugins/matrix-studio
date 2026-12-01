@@ -192,6 +192,7 @@ export declare const zh: {
     readonly stageOfficeDeck: "演示结构";
     readonly stageOfficeExport: "导出";
     readonly addAccount: "添加账号";
+    readonly switchAccount: "切换账号";
     readonly accountMenu: "公众号账号";
     readonly accountName: "名称";
     readonly thisAccountEmpty: "这个账号还没有作品";

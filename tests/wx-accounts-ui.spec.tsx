@@ -116,6 +116,26 @@ describe('official account switcher', () => {
     expect(view.host.querySelector('[data-account-label]')?.textContent).toBeUndefined()
   })
 
+  it('keeps add-account outside the menu and marks the current account as switchable', async () => {
+    const accounts = [account('acct-a', '甲号', 1), account('acct-b', '乙号', 0)]
+    const api = memoryApi([work('work-a', '甲的作品', 'acct-a')], {
+      status: 'ready', loggedIn: true, reason: 'ok', accounts, accountId: 'acct-a',
+    })
+    const view = mount(<Studio t={translate} api={api} width={900} />)
+    roots.push(view.root)
+    await flush()
+    const trigger = view.host.querySelector('[data-action="account-menu"]')
+    expect(trigger?.textContent).toContain('切换账号')
+    expect(trigger?.getAttribute('aria-label')).toContain('切换账号')
+    const bar = view.host.querySelector('.matrix-studio-account-bar')
+    expect(bar?.querySelector('[data-action="add-account"]')?.textContent).toContain('添加账号')
+    await act(async () => { (trigger as HTMLButtonElement).click() })
+    const menu = view.host.querySelector('.matrix-studio-account-menu')
+    expect(menu?.querySelector('[data-action="add-account"]')).toBeNull()
+    expect(menu?.textContent).not.toContain('添加账号')
+    expect(menu?.querySelector('[data-account-id="acct-b"]')).toBeTruthy()
+  })
+
   it('offers add-account when the roster is empty and hides the switcher on Xiaohongshu', async () => {
     const api = memoryApi([], { status: 'unconfigured', loggedIn: false, reason: 'unconfigured', accounts: [] })
     const view = mount(<Studio t={translate} api={api} width={900} />)

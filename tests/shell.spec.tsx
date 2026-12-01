@@ -9,7 +9,16 @@ import { COMPACT_MIN_PX } from '../src/client/layout.ts'
 import { Studio, StudioMain } from '../src/client/Studio.tsx'
 import { acceptPatch } from '../src/shared/patch.ts'
 import { createBlock, newWork, withEvidence, type Evidence, type Patch, type Work } from '../src/shared/work.ts'
+import type { ModuleEntries } from '../src/client/entries.ts'
 import type { ChannelId } from '../src/shared/domain.ts'
+
+/** Every level-1 entry on. The default build leaves three of them off. */
+const allEntries: ModuleEntries = {
+  media: true,
+  stock: true,
+  office: true,
+  commerce: true,
+}
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -176,7 +185,9 @@ describe('studio shell', () => {
     expect(buttonNamed(view.host, '配置')).toBeTruthy()
     expect(buttonNamed(view.host, '创作')).toBeTruthy()
     const tree = [...view.host.querySelectorAll('.matrix-studio-tree > li')]
-    expect(tree.map(node => node.getAttribute('data-node'))).toEqual(['media', 'stock', 'office', 'commerce'])
+    expect(tree.map(node => node.getAttribute('data-node'))).toEqual(['media'])
+    expect(view.host.querySelector('[data-node="media"] [data-node="wx"]')).toBeTruthy()
+    expect(view.host.querySelector('[data-node="media"] [data-node="xhs"]')).toBeTruthy()
   })
 
   it('opens on media, expands the official account, and selects create', async () => {
@@ -191,6 +202,7 @@ describe('studio shell', () => {
     expect(catalog!.compareDocumentPosition(desk!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     const path = view.host.querySelector('[data-path]')
     expect(path?.getAttribute('data-path')).toBe('多媒体运营 / 公众号 / 创作')
+    expect([...view.host.querySelectorAll('.matrix-studio-tree > li')].map(node => node.getAttribute('data-node'))).toEqual(['media'])
     const media = view.host.querySelector('[data-node="media"]') as HTMLElement
     const channel = view.host.querySelector('[data-node="wx"]') as HTMLElement
     const xhs = view.host.querySelector('[data-node="xhs"]') as HTMLElement
@@ -282,7 +294,7 @@ describe('studio shell', () => {
 
   it('shows the registered stage names under closed domains without a page or new work', async () => {
     const api = memoryApi()
-    const view = mount(<Studio t={translate('zh')} api={api} width={900} />)
+    const view = mount(<Studio t={translate('zh')} api={api} width={900} entries={allEntries} />)
     roots.push(view.root)
     await flush()
     for (const [name, stage, node] of [['电商', '候选池', 'commerce'], ['办公', '素材入库', 'office']] as const) {
@@ -308,7 +320,7 @@ describe('studio shell', () => {
 
   it('shows 股票 without a second level and keeps it closed', async () => {
     const api = memoryApi()
-    const view = mount(<Studio t={translate('zh')} api={api} width={900} />)
+    const view = mount(<Studio t={translate('zh')} api={api} width={900} entries={allEntries} />)
     roots.push(view.root)
     await flush()
     await click(buttonNamed(view.host, '股票'))
@@ -351,7 +363,7 @@ describe('studio shell', () => {
 
   it('keeps every level-1 domain at one indent and toggles each on its own', async () => {
     const api = memoryApi()
-    const view = mount(<Studio t={translate('zh')} api={api} width={900} />)
+    const view = mount(<Studio t={translate('zh')} api={api} width={900} entries={allEntries} />)
     roots.push(view.root)
     await flush()
     const topLevel = [...view.host.querySelectorAll('.matrix-studio-tree > li')]
@@ -397,7 +409,7 @@ describe('studio shell', () => {
 
   it('opens several domains at once without closing the others', async () => {
     const api = memoryApi()
-    const view = mount(<Studio t={translate('zh')} api={api} width={900} />)
+    const view = mount(<Studio t={translate('zh')} api={api} width={900} entries={allEntries} />)
     roots.push(view.root)
     await flush()
     await click(toggleNamed(view.host, '办公'))
@@ -478,7 +490,7 @@ describe('studio shell', () => {
 
   it('shows the English later notice for closed domains', async () => {
     const api = memoryApi()
-    const view = mount(<Studio t={translate('en')} api={api} width={900} />)
+    const view = mount(<Studio t={translate('en')} api={api} width={900} entries={allEntries} />)
     roots.push(view.root)
     await flush()
     await click(buttonNamed(view.host, 'Commerce'))
@@ -544,7 +556,7 @@ describe('studio shell', () => {
     const other = newWork('xhs', 'xhs2', '另一篇')
     other.status = '待确认'
     const api = memoryApi([drafting, other])
-    const first = mount(<Studio t={translate('zh')} api={api} width={900} />)
+    const first = mount(<Studio t={translate('zh')} api={api} width={900} entries={allEntries} />)
     roots.push(first.root)
     await flush()
     await click(buttonNamed(first.host, '小红书'))
@@ -555,7 +567,7 @@ describe('studio shell', () => {
     await act(async () => { first.root.unmount() })
     roots.pop()
 
-    const again = mount(<Studio t={translate('zh')} api={api} width={900} />)
+    const again = mount(<Studio t={translate('zh')} api={api} width={900} entries={allEntries} />)
     roots.push(again.root)
     await flush()
     expect(again.host.querySelector('[data-path]')?.getAttribute('data-path')).toBe('多媒体运营 / 小红书 / 创作')
@@ -595,5 +607,105 @@ describe('studio shell', () => {
     expect(invalid.host.querySelector('[data-path]')?.getAttribute('data-path')).toBe('多媒体运营 / 公众号 / 创作')
     expect(invalid.host.querySelector('[data-node="wx"]')?.getAttribute('aria-expanded')).toBe('true')
     expect(invalid.host.querySelector('[data-node="xhs"]')?.getAttribute('aria-expanded')).toBe('false')
+  })
+
+  it('opens the official account when the saved domain is hidden', async () => {
+    studioStorage().setItem(STUDIO_VIEW_KEY, JSON.stringify({
+      version: 1,
+      space: { domain: 'stock' },
+      openDomains: ['stock'],
+      openChannels: [],
+      lastPage: {},
+      canvasOpen: false,
+    }))
+    const view = mount(<Studio t={translate('zh')} api={memoryApi()} width={900} />)
+    roots.push(view.root)
+    await flush()
+    expect(view.host.querySelector('[data-path]')?.getAttribute('data-path')).toBe('多媒体运营 / 公众号 / 创作')
+    expect(view.host.querySelector('[data-node="stock"]')).toBeNull()
+    expect(view.host.querySelector('[data-node="wx"]')?.getAttribute('aria-expanded')).toBe('true')
+    expect(view.host.querySelector('[data-page-tab="create"]')?.getAttribute('aria-current')).toBe('true')
+  })
+
+  it('opens the office later notice when media is hidden and office is on', async () => {
+    studioStorage().setItem(STUDIO_VIEW_KEY, JSON.stringify({
+      version: 1,
+      space: { domain: 'media', channel: 'wx', page: 'create' },
+      openDomains: ['media'],
+      openChannels: ['wx'],
+      lastPage: {},
+      canvasOpen: false,
+    }))
+    const view = mount(<Studio t={translate('zh')} api={memoryApi()} width={900} entries={{
+      media: false,
+      stock: false,
+      office: true,
+      commerce: false,
+    }} />)
+    roots.push(view.root)
+    await flush()
+    expect([...view.host.querySelectorAll('.matrix-studio-tree > li')].map(node => node.getAttribute('data-node'))).toEqual(['office'])
+    expect(view.host.querySelector('[data-path]')?.getAttribute('data-path')).toBe('办公')
+    expect(view.host.querySelector('[data-domain-state="soon"]')?.textContent?.trim()).toBe('稍后开放')
+    expect(view.host.querySelector('[data-node="office"]')?.getAttribute('aria-expanded')).toBe('true')
+    expect(buttonNamed(view.host, '素材入库')).toBeTruthy()
+    expect(view.host.querySelector('[data-page]')).toBeNull()
+    expect(view.host.querySelector('[data-channel]')).toBeNull()
+    const desk = view.host.querySelector('.matrix-studio-desk') as HTMLElement
+    expect(buttonNamed(desk, '新作品')).toBeUndefined()
+    expect(buttonNamed(desk, '配置')).toBeUndefined()
+  })
+
+  it('opens the stock later notice without a second level when stock is the first entry', async () => {
+    studioStorage().setItem(STUDIO_VIEW_KEY, JSON.stringify({
+      version: 1,
+      space: { domain: 'media', channel: 'wx', page: 'create' },
+      openDomains: ['media'],
+      openChannels: ['wx'],
+      lastPage: {},
+      canvasOpen: false,
+    }))
+    const view = mount(<Studio t={translate('zh')} api={memoryApi()} width={900} entries={{
+      media: false,
+      stock: true,
+      office: false,
+      commerce: false,
+    }} />)
+    roots.push(view.root)
+    await flush()
+    expect(view.host.querySelector('[data-path]')?.getAttribute('data-path')).toBe('股票')
+    expect(view.host.querySelector('[data-domain="stock"]')).toBeTruthy()
+    expect(view.host.querySelector('[data-node="stock"]')?.getAttribute('aria-expanded')).toBeNull()
+    expect(view.host.querySelector('[data-domain-state="soon"]')?.textContent?.trim()).toBe('稍后开放')
+    expect(view.host.querySelector('[data-node="media"]')).toBeNull()
+    expect(view.host.querySelector('[data-page]')).toBeNull()
+    const desk = view.host.querySelector('.matrix-studio-desk') as HTMLElement
+    expect(buttonNamed(desk, '新作品')).toBeUndefined()
+    expect(buttonNamed(desk, '配置')).toBeUndefined()
+  })
+
+  it('draws the brand and an empty catalog when every entry is off', async () => {
+    studioStorage().setItem(STUDIO_VIEW_KEY, JSON.stringify({
+      version: 1,
+      space: { domain: 'stock' },
+      openDomains: ['stock'],
+      openChannels: [],
+      lastPage: {},
+      canvasOpen: false,
+    }))
+    const view = mount(<Studio t={translate('zh')} api={memoryApi()} width={900} entries={{
+      media: false,
+      stock: false,
+      office: false,
+      commerce: false,
+    }} />)
+    roots.push(view.root)
+    await flush()
+    expect(view.host.querySelector('[data-studio="shell"]')).toBeTruthy()
+    expect(view.host.textContent).toContain('矩阵工坊')
+    expect([...view.host.querySelectorAll('.matrix-studio-tree > li')]).toEqual([])
+    expect(view.host.querySelector('[data-path]')).toBeNull()
+    expect(view.host.querySelector('[data-domain-state]')).toBeNull()
+    expect(view.host.querySelector('[data-page]')).toBeNull()
   })
 })

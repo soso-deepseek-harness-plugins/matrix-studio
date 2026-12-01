@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { StudioApi } from '../src/client/api.ts'
 import { zh, type StudioKey } from '../src/client/locales.ts'
 import { Studio } from '../src/client/Studio.tsx'
@@ -463,5 +463,39 @@ describe('wechat channel pages', () => {
     expect(mini).toContain('clearMp')
     expect(mini).not.toContain('mpsecret')
     expect(view.host.querySelector('[data-mp-secret-mask]')).toBeNull()
+  })
+
+  it('hides the IP whitelist notice after 5 seconds', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      const roster = [{ id: 'acct-a', label: '品牌主号', appIdMask: '••••abcd', workCount: 0 }]
+      const api = memoryApi([], async (_channel, method) => {
+        if (method === 'loginStatus') {
+          return {
+            status: 'denied',
+            loggedIn: false,
+            reason: 'whitelist',
+            appIdMask: '••••abcd',
+            secretMask: '••••cdef',
+            accounts: roster,
+            accountId: 'acct-a',
+          }
+        }
+        return { status: 'failed', failure: 'failed' }
+      })
+      const view = mount(<Studio t={translate} api={api} width={900} />)
+      roots.push(view.root)
+      await flush()
+      await click(buttonNamed(view.host, '配置'))
+      await flush()
+      expect(view.host.querySelector('.matrix-studio-banner')?.textContent).toContain('请到公众平台检查 IP 白名单')
+      await act(async () => { await vi.advanceTimersByTimeAsync(4_999) })
+      expect(view.host.querySelector('.matrix-studio-banner')?.textContent).toContain('请到公众平台检查 IP 白名单')
+      await act(async () => { await vi.advanceTimersByTimeAsync(1) })
+      expect(view.host.querySelector('.matrix-studio-banner')).toBeNull()
+      expect(view.host.querySelector('[data-page="config"]')?.textContent).not.toContain('请到公众平台检查 IP 白名单')
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

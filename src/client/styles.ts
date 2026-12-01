@@ -312,9 +312,67 @@ export const studioCss = `
   padding-bottom: 0.7rem;
   border-bottom: 0.5px solid var(--dsw-alias-border-l1);
 }
+.matrix-studio-account-bar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 0.4rem;
+  margin-left: auto;
+}
 .matrix-studio-accounts {
   position: relative;
-  margin-left: auto;
+}
+.matrix-studio button.matrix-studio-account-trigger {
+  gap: 0.55rem;
+  max-width: 100%;
+  padding: 0.18rem 0.18rem 0.18rem 0.7rem;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--dsw-alias-label-primary) 7%, transparent);
+  box-shadow: inset 0 0 0 1px var(--dsw-alias-border-l2);
+  white-space: nowrap;
+}
+.matrix-studio button.matrix-studio-account-trigger:hover {
+  background: color-mix(in srgb, var(--dsw-alias-label-primary) 12%, transparent);
+}
+.matrix-studio button.matrix-studio-account-trigger[aria-expanded="true"] {
+  box-shadow: inset 0 0 0 1px var(--dsw-alias-link);
+}
+.matrix-studio-account-current {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.35rem;
+  min-width: 0;
+}
+.matrix-studio-account-label {
+  font-weight: 600;
+}
+.matrix-studio-account-mask {
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+}
+.matrix-studio-account-cue {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.12rem;
+  padding: 0.28rem 0.5rem 0.28rem 0.62rem;
+  border-radius: 999px;
+  color: var(--dsw-alias-label-on-color);
+  background: var(--dsw-alias-button-info-fill);
+  font-size: 12px;
+  font-weight: 650;
+  line-height: 1;
+}
+.matrix-studio-account-cue .matrix-studio-glyph {
+  transition: transform 140ms ease;
+}
+.matrix-studio-account-trigger[aria-expanded="true"] .matrix-studio-account-cue .matrix-studio-glyph {
+  transform: rotate(180deg);
+}
+.matrix-studio button.matrix-studio-account-add {
+  padding: 0.32rem 0.75rem;
+  border-radius: 999px;
+  white-space: nowrap;
+  box-shadow: inset 0 0 0 1px var(--dsw-alias-border-l2);
 }
 .matrix-studio-account-menu {
   position: absolute;
@@ -329,6 +387,14 @@ export const studioCss = `
   border-radius: 0.6rem;
   background: var(--dsw-alias-bg-layer-1);
   border: 0.5px solid var(--dsw-alias-border-l1);
+}
+.matrix-studio-account-menu button {
+  justify-content: flex-start;
+  width: 100%;
+}
+.matrix-studio-account-menu button[aria-current="true"] {
+  font-weight: 650;
+  background: color-mix(in srgb, var(--dsw-alias-label-primary) 8%, transparent);
 }
 .matrix-studio-dialog {
   display: flex;

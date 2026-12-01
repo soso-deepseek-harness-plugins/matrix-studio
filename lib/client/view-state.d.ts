@@ -1,11 +1,13 @@
 /**
  * Catalog and workspace the studio last showed.
- * The first visit opens 多媒体运营 / 公众号 / 创作. A later visit, including a
- * refresh, reads this record back. A record that cannot be read falls back to
- * that same first visit.
+ * The first visit opens the first level-1 entry this build still shows.
+ * When that entry is 多媒体运营, the page is 公众号 / 创作. A later visit,
+ * including a refresh, reads this record back. A record that cannot be read,
+ * or one whose domain is hidden in this build, uses that same landing.
  */
 import { type ChannelId, type DomainId, type PageId } from '../shared/domain.js';
 import { type WorkStatus } from '../shared/work.js';
+import { type ModuleEntries } from './entries.js';
 export declare const STUDIO_VIEW_KEY = "matrix-studio:view";
 /** Where the workspace is. A channel node carries a page; a stage node does not. */
 export interface StudioSpace {
@@ -26,7 +28,7 @@ export interface StudioView {
     wxAccountId?: string;
 }
 export declare function defaultStudioView(): StudioView;
-export declare function readStudioView(): StudioView;
+export declare function readStudioView(entries?: ModuleEntries): StudioView;
 export declare function writeStudioView(view: StudioView): void;
 /**
  * Browser localStorage when it can be written. A runtime without one, including
