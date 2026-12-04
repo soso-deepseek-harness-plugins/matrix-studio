@@ -201,7 +201,7 @@ describe('studio shell', () => {
     const desk = view.host.querySelector('.matrix-studio-desk')
     expect(catalog!.compareDocumentPosition(desk!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     const path = view.host.querySelector('[data-path]')
-    expect(path?.getAttribute('data-path')).toBe('多媒体运营 / 公众号 / 创作')
+    expect(path?.getAttribute('data-path')).toBe('自媒体 / 公众号 / 创作')
     expect([...view.host.querySelectorAll('.matrix-studio-tree > li')].map(node => node.getAttribute('data-node'))).toEqual(['media'])
     const media = view.host.querySelector('[data-node="media"]') as HTMLElement
     const channel = view.host.querySelector('[data-node="wx"]') as HTMLElement
@@ -287,7 +287,7 @@ describe('studio shell', () => {
     expect(catalog).toBeTruthy()
     expect(desk).toBeTruthy()
     expect(catalog!.compareDocumentPosition(desk!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    expect(view.host.querySelector('[data-path]')?.getAttribute('data-path')).toBe('多媒体运营 / 公众号 / 创作')
+    expect(view.host.querySelector('[data-path]')?.getAttribute('data-path')).toBe('自媒体 / 公众号 / 创作')
     expect(buttonNamed(view.host, '配置')).toBeTruthy()
     expect(buttonNamed(view.host, '创作')).toBeTruthy()
   })
@@ -349,16 +349,16 @@ describe('studio shell', () => {
     expect(xhsPages.map(leaf => leaf.getAttribute('data-page-tab'))).toEqual(['config', 'create'])
     // Opening 小红书 leaves 公众号 open: the catalog is not an accordion.
     expect(view.host.querySelector('[data-node="wx"]')?.getAttribute('aria-expanded')).toBe('true')
-    expect(view.host.querySelector('[data-path]')?.getAttribute('data-path')).toBe('多媒体运营 / 小红书 / 创作')
+    expect(view.host.querySelector('[data-path]')?.getAttribute('data-path')).toBe('自媒体 / 小红书 / 创作')
     await click(channelPage(view.host, 'xhs', '配置'))
-    expect(view.host.querySelector('[data-path]')?.getAttribute('data-path')).toBe('多媒体运营 / 小红书 / 配置')
+    expect(view.host.querySelector('[data-path]')?.getAttribute('data-path')).toBe('自媒体 / 小红书 / 配置')
     await click(buttonNamed(view.host, '公众号'))
-    expect(view.host.querySelector('[data-path]')?.getAttribute('data-path')).toBe('多媒体运营 / 公众号 / 创作')
+    expect(view.host.querySelector('[data-path]')?.getAttribute('data-path')).toBe('自媒体 / 公众号 / 创作')
     await click(buttonNamed(view.host, '小红书'))
-    expect(view.host.querySelector('[data-path]')?.getAttribute('data-path')).toBe('多媒体运营 / 小红书 / 配置')
-    await click(toggleNamed(view.host, '多媒体运营'))
+    expect(view.host.querySelector('[data-path]')?.getAttribute('data-path')).toBe('自媒体 / 小红书 / 配置')
+    await click(toggleNamed(view.host, '自媒体'))
     expect(view.host.querySelector('[data-node="media"]')?.getAttribute('aria-expanded')).toBe('false')
-    expect(view.host.querySelector('[data-path]')?.getAttribute('data-path')).toBe('多媒体运营 / 小红书 / 配置')
+    expect(view.host.querySelector('[data-path]')?.getAttribute('data-path')).toBe('自媒体 / 小红书 / 配置')
   })
 
   it('indents a channel under its domain and a page under that channel', async () => {
@@ -395,7 +395,7 @@ describe('studio shell', () => {
     await flush()
     const topLevel = [...view.host.querySelectorAll('.matrix-studio-tree > li')]
     expect(topLevel.map(node => node.getAttribute('data-node'))).toEqual(['media', 'stock', 'office', 'commerce'])
-    // 股票, 办公, and 电商 are peers of 多媒体运营, not children of it.
+    // 股票, 办公, and 电商 are peers of 自媒体, not children of it.
     for (const node of ['stock', 'office', 'commerce']) {
       expect(view.host.querySelector(`[data-node="${node}"]`)?.parentElement?.classList.contains('matrix-studio-tree')).toBe(true)
     }
@@ -410,14 +410,14 @@ describe('studio shell', () => {
     roots.push(view.root)
     await flush()
     expect(view.host.querySelector('[data-node="media"]')?.getAttribute('aria-expanded')).toBe('true')
-    await click(toggleNamed(view.host, '多媒体运营'))
+    await click(toggleNamed(view.host, '自媒体'))
     expect(view.host.querySelector('[data-node="media"]')?.getAttribute('aria-expanded')).toBe('false')
     expect(view.host.querySelector('[data-node="wx"]')).toBeNull()
-    await click(toggleNamed(view.host, '多媒体运营'))
+    await click(toggleNamed(view.host, '自媒体'))
     expect(view.host.querySelector('[data-node="media"]')?.getAttribute('aria-expanded')).toBe('true')
     expect(view.host.querySelector('[data-node="wx"]')).toBeTruthy()
     // The workspace never moved while the catalog was collapsed.
-    expect(view.host.querySelector('[data-path]')?.getAttribute('data-path')).toBe('多媒体运营 / 公众号 / 创作')
+    expect(view.host.querySelector('[data-path]')?.getAttribute('data-path')).toBe('自媒体 / 公众号 / 创作')
   })
 
   it('collapses a channel on a second click of its own triangle', async () => {
@@ -443,18 +443,18 @@ describe('studio shell', () => {
     await click(buttonNamed(view.host, '公众号'))
     expect(view.host.querySelector('[data-node="wx"]')?.getAttribute('aria-expanded')).toBe('false')
     expect(view.host.querySelector('[data-node="wx"] [data-page-tab]')).toBeNull()
-    expect(view.host.querySelector('[data-path]')?.getAttribute('data-path')).toBe('多媒体运营 / 公众号 / 创作')
+    expect(view.host.querySelector('[data-path]')?.getAttribute('data-path')).toBe('自媒体 / 公众号 / 创作')
     await click(buttonNamed(view.host, '公众号'))
     expect(view.host.querySelector('[data-node="wx"]')?.getAttribute('aria-expanded')).toBe('true')
 
     await click(buttonNamed(view.host, '小红书'))
     expect(view.host.querySelector('[data-node="xhs"]')?.getAttribute('aria-expanded')).toBe('true')
-    expect(view.host.querySelector('[data-path]')?.getAttribute('data-path')).toBe('多媒体运营 / 小红书 / 创作')
+    expect(view.host.querySelector('[data-path]')?.getAttribute('data-path')).toBe('自媒体 / 小红书 / 创作')
     expect(view.host.querySelector('[data-node="wx"]')?.getAttribute('aria-expanded')).toBe('true')
     await click(buttonNamed(view.host, '小红书'))
     expect(view.host.querySelector('[data-node="xhs"]')?.getAttribute('aria-expanded')).toBe('false')
     expect(view.host.querySelector('[data-node="xhs"] [data-page-tab]')).toBeNull()
-    expect(view.host.querySelector('[data-path]')?.getAttribute('data-path')).toBe('多媒体运营 / 小红书 / 创作')
+    expect(view.host.querySelector('[data-path]')?.getAttribute('data-path')).toBe('自媒体 / 小红书 / 创作')
     expect(view.host.querySelector('[data-node="wx"]')?.getAttribute('aria-expanded')).toBe('true')
   })
 
@@ -465,7 +465,7 @@ describe('studio shell', () => {
     await flush()
     await click(toggleNamed(view.host, '办公'))
     expect(view.host.querySelector('[data-node="office"]')?.getAttribute('aria-expanded')).toBe('true')
-    // 多媒体运营 stays expanded, including the open 公众号 branch.
+    // 自媒体 stays expanded, including the open 公众号 branch.
     expect(view.host.querySelector('[data-node="media"]')?.getAttribute('aria-expanded')).toBe('true')
     expect(view.host.querySelector('[data-node="wx"]')?.getAttribute('aria-expanded')).toBe('true')
     await click(toggleNamed(view.host, '电商'))
@@ -474,7 +474,7 @@ describe('studio shell', () => {
     expect(buttonNamed(view.host, '素材入库')).toBeTruthy()
     expect(buttonNamed(view.host, '候选池')).toBeTruthy()
     // Expanding an empty domain leaves the workspace where it was.
-    expect(view.host.querySelector('[data-path]')?.getAttribute('data-path')).toBe('多媒体运营 / 公众号 / 创作')
+    expect(view.host.querySelector('[data-path]')?.getAttribute('data-path')).toBe('自媒体 / 公众号 / 创作')
   })
 
   it('clears the selection and the canvas when the work is not on the new channel', async () => {
@@ -621,7 +621,7 @@ describe('studio shell', () => {
     const again = mount(<Studio t={translate('zh')} api={api} width={900} entries={allEntries} />)
     roots.push(again.root)
     await flush()
-    expect(again.host.querySelector('[data-path]')?.getAttribute('data-path')).toBe('多媒体运营 / 小红书 / 创作')
+    expect(again.host.querySelector('[data-path]')?.getAttribute('data-path')).toBe('自媒体 / 小红书 / 创作')
     expect(again.host.querySelector('[data-node="media"]')?.getAttribute('aria-expanded')).toBe('true')
     expect(again.host.querySelector('[data-node="wx"]')?.getAttribute('aria-expanded')).toBe('true')
     expect(again.host.querySelector('[data-node="xhs"]')?.getAttribute('aria-expanded')).toBe('true')
@@ -639,7 +639,7 @@ describe('studio shell', () => {
     const broken = mount(<Studio t={translate('zh')} api={memoryApi()} width={900} />)
     roots.push(broken.root)
     await flush()
-    expect(broken.host.querySelector('[data-path]')?.getAttribute('data-path')).toBe('多媒体运营 / 公众号 / 创作')
+    expect(broken.host.querySelector('[data-path]')?.getAttribute('data-path')).toBe('自媒体 / 公众号 / 创作')
     expect(broken.host.querySelector('[data-node="wx"]')?.getAttribute('aria-expanded')).toBe('true')
     await act(async () => { broken.root.unmount() })
     roots.pop()
@@ -655,7 +655,7 @@ describe('studio shell', () => {
     const invalid = mount(<Studio t={translate('zh')} api={memoryApi()} width={900} />)
     roots.push(invalid.root)
     await flush()
-    expect(invalid.host.querySelector('[data-path]')?.getAttribute('data-path')).toBe('多媒体运营 / 公众号 / 创作')
+    expect(invalid.host.querySelector('[data-path]')?.getAttribute('data-path')).toBe('自媒体 / 公众号 / 创作')
     expect(invalid.host.querySelector('[data-node="wx"]')?.getAttribute('aria-expanded')).toBe('true')
     expect(invalid.host.querySelector('[data-node="xhs"]')?.getAttribute('aria-expanded')).toBe('false')
   })
@@ -672,7 +672,7 @@ describe('studio shell', () => {
     const view = mount(<Studio t={translate('zh')} api={memoryApi()} width={900} />)
     roots.push(view.root)
     await flush()
-    expect(view.host.querySelector('[data-path]')?.getAttribute('data-path')).toBe('多媒体运营 / 公众号 / 创作')
+    expect(view.host.querySelector('[data-path]')?.getAttribute('data-path')).toBe('自媒体 / 公众号 / 创作')
     expect(view.host.querySelector('[data-node="stock"]')).toBeNull()
     expect(view.host.querySelector('[data-node="wx"]')?.getAttribute('aria-expanded')).toBe('true')
     expect(view.host.querySelector('[data-page-tab="create"]')?.getAttribute('aria-current')).toBe('true')

@@ -54,7 +54,7 @@ export declare const zh: {
     readonly workTitle: "作品名称";
     readonly renameFailed: "这篇作品没有改名";
     readonly deleteFailed: "这篇作品没有删除";
-    readonly domainMedia: "多媒体运营";
+    readonly domainMedia: "自媒体";
     readonly domainCommerce: "电商";
     readonly domainOffice: "办公";
     readonly domainStock: "股票";

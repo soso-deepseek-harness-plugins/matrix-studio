@@ -1,7 +1,7 @@
 /**
  * Catalog and workspace the studio last showed.
  * The first visit opens the first level-1 entry this build still shows.
- * When that entry is 多媒体运营, the page is 公众号 / 创作. A later visit,
+ * When that entry is 自媒体, the page is 公众号 / 创作. A later visit,
  * including a refresh, reads this record back. A record that cannot be read,
  * or one whose domain is hidden in this build, uses that same landing.
  */
@@ -70,7 +70,7 @@ function withVisibleDomain(view: StudioView, entries: ModuleEntries): StudioView
   return closedLanding(first)
 }
 
-/** Later notice for a domain other than 多媒体运营. A domain with children starts open. */
+/** Later notice for a domain other than 自媒体. A domain with children starts open. */
 function closedLanding(domain: DomainId): StudioView {
   const registered = domains.find(item => item.id === domain)
   const hasChildren = registered !== undefined && (registered.channels.length > 0 || registered.stages.length > 0)

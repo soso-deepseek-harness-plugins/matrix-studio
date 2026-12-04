@@ -120,7 +120,7 @@ export function Studio({ t, api, host, width, entries }: StudioProps): ReactNode
   const layout: StudioLayout = layoutForWidth(width ?? measured)
   const rootClass = host === 'main' ? 'matrix-studio matrix-studio-main' : 'matrix-studio'
   /**
-   * Opens the first entry this build still shows. For 多媒体运营 that is
+   * Opens the first entry this build still shows. For 自媒体 that is
    * 公众号 / 创作, with that branch expanded. A later visit resumes the
    * catalog, page, filter, and open work when that domain is still shown.
    */
@@ -580,7 +580,7 @@ export function Studio({ t, api, host, width, entries }: StudioProps): ReactNode
   )
 }
 
-/** The header path, e.g. 多媒体运营 / 小红书 / 创作. */
+/** The header path, e.g. 自媒体 / 小红书 / 创作. */
 function spacePath(t: Translate, space: Space, domain: Domain): string[] {
   const parts: string[] = [t(DOMAIN_LABEL[domain.id])]
   if (space.channel !== undefined) parts.push(t(CHANNEL_LABEL[space.channel]))
